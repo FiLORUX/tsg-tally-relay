@@ -4,6 +4,23 @@
 // sent to the server; the page's own script reads it only to build the
 // button that opens the app.
 
+/**
+ * A browser that came by plain http is sent to https, where a zone leaves
+ * that to the Worker. Only reads of a public host name are redirected: a
+ * machine's own addresses and local names stay as they are, for development
+ * and tests, and a WebSocket upgrade is never answered with a redirect.
+ */
+export function httpsRedirect(request) {
+  const url = new URL(request.url);
+  if (url.protocol !== 'http:' || (request.method !== 'GET' && request.method !== 'HEAD')) return null;
+  if (request.headers.get('Upgrade')?.toLowerCase() === 'websocket') return null;
+  const host = url.hostname;
+  const local = !host.includes('.') || host.startsWith('[') || /^[0-9.]+$/.test(host) || /\.(local|localhost|test|internal)$/.test(host);
+  if (local) return null;
+  url.protocol = 'https:';
+  return new Response(null, { status: 301, headers: { Location: url.toString(), 'Cache-Control': 'no-store' } });
+}
+
 const HEADERS = Object.freeze({
   'Cache-Control': 'no-store',
   'Referrer-Policy': 'no-referrer',

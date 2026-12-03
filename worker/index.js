@@ -6,7 +6,7 @@
 import { equal, fromBase64Url } from '../protocol/bytes.js';
 import { ROOM_ID_BYTES } from '../protocol/constants.js';
 import { roomIdFor } from '../protocol/crypto.js';
-import { association, landing, script } from './pages.js';
+import { association, httpsRedirect, landing, script } from './pages.js';
 import { bearer, refuse, TallyRoom } from './room.js';
 
 export { TallyRoom };
@@ -15,6 +15,8 @@ const ROOM_PATH = /^\/v1\/rooms\/([A-Za-z0-9_-]+)\/(publish|watch)$/;
 
 export default {
   async fetch(request, env) {
+    const redirect = httpsRedirect(request);
+    if (redirect) return redirect;
     const url = new URL(request.url);
     if (request.method !== 'GET' && request.method !== 'HEAD') return refuse(405, 'Only GET is served.');
 

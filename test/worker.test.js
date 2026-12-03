@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { TokenBucket, VIEWER_BUCKET } from '../worker/limits.js';
-import { association, landing, script } from '../worker/pages.js';
+import { association, httpsRedirect, landing, script } from '../worker/pages.js';
 
 test('the association file lists only well-formed app ids, for the join path', async () => {
   const response = association({ APP_IDS: 'ABCDE12345.se.thast.tally, nonsense' });
@@ -42,4 +42,18 @@ test('a viewer is held to a few challenges and then one every two seconds', () =
   assert.equal(bucket.take(1999), false);
   assert.equal(bucket.take(2000), true);
   assert.equal(bucket.dropped, 5);
+});
+
+test('a browser on plain http is sent to https; local development and WebSockets are not', () => {
+  const ask = (url, init) => httpsRedirect(new Request(url, init));
+  const sent = ask('http://relay.example.org/j?x=1');
+  assert.equal(sent.status, 301);
+  assert.equal(sent.headers.get('Location'), 'https://relay.example.org/j?x=1');
+  assert.equal(ask('http://relay.example.org/', { method: 'HEAD' }).status, 301);
+  assert.equal(ask('https://relay.example.org/j'), null);
+  assert.equal(ask('http://relay.example.org/j', { method: 'POST' }), null);
+  assert.equal(ask('http://relay.example.org/v1/rooms/a/watch', { headers: { Upgrade: 'websocket' } }), null);
+  for (const host of ['localhost:8787', '127.0.0.1:8787', '[::1]:8787', '192.168.1.20:8787', 'machine.local:8787', 'relay:8787']) {
+    assert.equal(ask(`http://${host}/j`), null, host);
+  }
 });

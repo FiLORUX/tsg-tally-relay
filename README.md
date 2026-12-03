@@ -54,6 +54,9 @@ at once.
 | `fixtures/` | Byte vectors and behaviour timelines for the Swift tests. Regenerate with `npm run fixtures`; a changed byte is a changed protocol |
 | `test/`, `tools/` | Tests and the fixture generator |
 
+A browser arriving over plain http is redirected to https by the Worker
+itself, for zones that do not do so.
+
 ## Settings
 
 | Variable | Meaning |
