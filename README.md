@@ -2,8 +2,29 @@
 
 A Cloudflare Worker that passes tally from a sharing device to the devices
 that scanned its code. Frames are encrypted end to end; the relay holds no
-key and stores no content. The protocol, the delay guard, the limits and the
-threat model are in `docs/THAST-TALLY-RELAY-SPEC.md`.
+key and stores no content.
+
+Version 1 of the protocol is defined here by `protocol/` (the reference
+implementation of both ends) and `fixtures/` (byte vectors and behaviour
+timelines). Comments that name `docs/THAST-TALLY-RELAY-SPEC.md` refer to the
+specification kept with the app's own source, which is not part of this
+repository.
+
+## The protocol in brief
+
+- Two secrets of 32 random bytes are made on the sharing device. The publisher
+  token owns the room (the room id is a hash of it); the room secret, carried
+  only in the fragment of the join link, opens the frames and admits viewers.
+- Frames are AES-256-GCM under a key derived (HKDF-SHA-256) per publishing
+  session. The relay never holds a key.
+- A viewer bounds the age of what it receives from the echo of a random
+  challenge it sent, never from the time of receipt. Data not confirmed by the
+  source within three seconds is shown as no link, and every failure ends in
+  silence, which is the same.
+- A relay operator who also holds a room secret could forge frames to its
+  viewers: version 1 does not sign them. Serve the landing page only from a
+  host you trust, since a link opened in a browser hands its fragment to that
+  page's script.
 
 ## Quick start
 
@@ -43,4 +64,8 @@ at once.
 | `CONNECT_LIMIT` | Optional rate limiting binding per client address |
 
 The Cloudflare allowances are per account: a public relay shares them with
-every other Worker there. See the specification, §7.
+every other Worker there, and a public relay can spend them.
+
+## Licence
+
+MIT; see `LICENSE`.
