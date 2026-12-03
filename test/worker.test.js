@@ -1,0 +1,45 @@
+// The parts of the Worker that run without a Workers runtime. The room
+// itself is tested in relay.integration.test.js.
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { TokenBucket, VIEWER_BUCKET } from '../worker/limits.js';
+import { association, landing, script } from '../worker/pages.js';
+
+test('the association file lists only well-formed app ids, for the join path', async () => {
+  const response = association({ APP_IDS: 'ABCDE12345.se.thast.tally, nonsense' });
+  assert.equal(response.headers.get('Content-Type'), 'application/json');
+  assert.deepEqual((await response.json()).applinks.details[0].appIDs, ['ABCDE12345.se.thast.tally']);
+  assert.equal(association({ APP_IDS: '' }).status, 404);
+});
+
+test('the landing page loads nothing from elsewhere and escapes its settings', async () => {
+  const response = landing({ APP_STORE_URL: 'https://example.org/app?a=1&b="2"', PRIVACY_URL: 'javascript:alert(1)' });
+  const html = await response.text();
+  assert.match(response.headers.get('Content-Security-Policy'), /default-src 'none'; script-src 'self'/);
+  assert.equal(response.headers.get('Referrer-Policy'), 'no-referrer');
+  assert.ok(html.includes('a=1&#38;b=&#34;2&#34;'));
+  assert.ok(!html.includes('javascript:'));
+  assert.ok(!/src="https?:/.test(html));
+});
+
+test('the page script builds the app link from the fragment and sends nothing', async () => {
+  const text = await script().text();
+  assert.ok(!/fetch|XMLHttpRequest|sendBeacon/.test(text));
+  const element = () => ({ hidden: null, href: '' });
+  const elements = { open: element(), 'with-code': element(), 'without-code': element() };
+  const code = `#1.${'a'.repeat(22)}.${'b'.repeat(43)}`;
+  new Function('location', 'document', text)({ hash: code, host: 'relay.example.org' }, { getElementById: (id) => elements[id] });
+  assert.equal(elements.open.href, `thasttally://join/relay.example.org${code}`);
+  assert.equal(elements['with-code'].hidden, false);
+});
+
+test('a viewer is held to a few challenges and then one every two seconds', () => {
+  const bucket = new TokenBucket(VIEWER_BUCKET, 0);
+  const passed = Array.from({ length: 10 }, () => bucket.take(0)).filter(Boolean).length;
+  assert.equal(passed, VIEWER_BUCKET.capacity);
+  assert.equal(bucket.take(1999), false);
+  assert.equal(bucket.take(2000), true);
+  assert.equal(bucket.dropped, 5);
+});

@@ -1,0 +1,29 @@
+// The Thåst Tally relay (docs/THAST-TALLY-RELAY-SPEC.md). Anyone may deploy
+// it to their own Cloudflare account with `npx wrangler deploy`: it needs no
+// secret, and the free plan serves it. Its own *.workers.dev name works as a
+// relay host; a custom domain is added under "routes".
+{
+  "name": "thast-tally-relay",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // No request logging: paths carry room ids, headers carry tokens.
+  "observability": { "enabled": false },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "TallyRoom" }]
+  },
+  // SQLite-backed, the kind the free plan offers.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TallyRoom"] }],
+  "vars": {
+    // Viewers one room admits.
+    "MAX_VIEWERS": "40",
+    // "TEAMID.bundle.id", comma-separated, for universal links. Empty: no
+    // association file, and the landing page's button opens the app instead.
+    "APP_IDS": "",
+    "APP_STORE_URL": "",
+    "PRIVACY_URL": ""
+  }
+  // Optional, per client address, for a relay open to the public:
+  // "ratelimits": [{ "name": "CONNECT_LIMIT", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }]
+}
