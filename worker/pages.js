@@ -35,7 +35,7 @@ const HEADERS = Object.freeze({
 /** `APP_IDS` is a comma-separated list of "TEAMID.bundle.id". */
 export function association(env) {
   const appIDs = String(env.APP_IDS ?? '').split(',').map((s) => s.trim()).filter((s) => /^[A-Z0-9]{10}\.[A-Za-z0-9.-]+$/.test(s));
-  if (appIDs.length === 0) return new Response('No app is associated with this relay.\n', { status: 404, headers: HEADERS });
+  if (appIDs.length === 0) return new Response('No associated app.\n', { status: 404, headers: HEADERS });
   const body = { applinks: { details: [{ appIDs, components: [{ '/': '/j', comment: 'Join a shared tally' }] }] } };
   return new Response(JSON.stringify(body), {
     headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' },
@@ -75,15 +75,15 @@ a { color: inherit; }
 <main>
 <h1>Thåst Tally</h1>
 <div id="with-code" hidden>
-<p>This code joins a shared tally.</p>
+<p>Join code: shared tally.</p>
 <a id="open" href="#">Open in Thåst Tally</a>
 </div>
 <div id="without-code">
-<p>To join a shared tally, scan its code with the Camera app.</p>
+<p>Join: scan the QR code with the Camera app.</p>
 </div>
-<p>No app yet? Install Thåst Tally, then scan the code again.</p>
+<p>Requires Thåst Tally. After installing, scan the code again.</p>
 ${link(env.APP_STORE_URL, 'Thåst Tally in the App Store')}
-<p class="quiet">The code stays in this browser. It is not sent to this server. Anyone who has it can see the shared tally.</p>
+<p class="quiet">Code stays in this browser; not sent to the server. The code grants view access.</p>
 <div class="quiet">${link(env.PRIVACY_URL, 'Privacy')}</div>
 </main>
 <script src="/join.js"></script>
