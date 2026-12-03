@@ -1,0 +1,13 @@
+{
+  "name": "tsg-tally-relay",
+  "private": true,
+  "type": "module",
+  "description": "The Thåst Tally relay: a Cloudflare Worker that passes end-to-end encrypted tally from a sharing device to the devices that scanned its code.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "fixtures": "node tools/make-fixtures.mjs"
+  }
+}

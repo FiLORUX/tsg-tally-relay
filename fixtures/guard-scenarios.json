@@ -1,0 +1,960 @@
+[
+ {
+  "name": "join",
+  "why": "No colour before a challenge is answered; then red until three seconds after the source confirmed it.",
+  "startedMs": -500,
+  "steps": [
+   {
+    "at": 0,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "connecting",
+     "lamps": 0
+    }
+   },
+   {
+    "at": 90,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f00000000000000004565ca6cd65ff6df86cd3f45aae360ace4fd37ddfabd3922c938289236f5d8f7164d",
+    "expect": {
+     "accepted": false,
+     "reason": "unanchored"
+    }
+   },
+   {
+    "at": 100,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "connecting",
+     "lamps": 0
+    }
+   },
+   {
+    "at": 100,
+    "do": "challenge",
+    "nonce": "20272e353c434a51585f666d747b8289",
+    "message": "01100120272e353c434a51585f666d747b8289"
+   },
+   {
+    "at": 260,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f0000000000000001ffdc700045adc0305931548c662f64f2881008dbc10ee4262df7c1c9cedd88545d0697bc18b5718e6ac7c925a8120f90f036",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 260,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "lit",
+     "lamps": 1
+    }
+   },
+   {
+    "at": 260,
+    "do": "state",
+    "input": 2,
+    "expect": {
+     "kind": "clear",
+     "lamps": 0
+    }
+   },
+   {
+    "at": 1260,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f0000000000000002c85400df236f2b4d7f2302cc3e19b3b314ee14fd7e4c692780b80c1ca2e92e7f97a7",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 1270,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "clear",
+     "lamps": 0
+    }
+   },
+   {
+    "at": 1270,
+    "do": "state",
+    "input": 2,
+    "expect": {
+     "kind": "lit",
+     "lamps": 1
+    }
+   },
+   {
+    "at": 3900,
+    "do": "state",
+    "input": 2,
+    "expect": {
+     "kind": "lit",
+     "lamps": 1
+    }
+   },
+   {
+    "at": 4200,
+    "do": "state",
+    "input": 2,
+    "expect": {
+     "kind": "noLink",
+     "lamps": 0,
+     "reason": "stale"
+    }
+   }
+  ]
+ },
+ {
+  "name": "queued-burst",
+  "why": "Frames held in a queue arrive together, long after they were sealed. None may light anything.",
+  "startedMs": -500,
+  "steps": [
+   {
+    "at": 100,
+    "do": "challenge",
+    "nonce": "20272e353c434a51585f666d747b8289",
+    "message": "01100120272e353c434a51585f666d747b8289"
+   },
+   {
+    "at": 260,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f00000000000000004565ca6cd65ff65986cd3f45aae3618dc2d2223ee3ccb944a3d7fb652d693cf07ae2ed7d964408d570ffce6a2ea7ce0c407e",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 5000,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "noLink",
+     "lamps": 0,
+     "reason": "stale"
+    }
+   },
+   {
+    "at": 12000,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f0000000000000001ffdc700045adc36c5931548c662f65d3ae3f11cbc62bdf6b0822e521aeda5427f2d1",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 12000,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "noLink",
+     "lamps": 0,
+     "reason": "stale"
+    }
+   },
+   {
+    "at": 12001,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f0000000000000002c85400df236f28017f2302cc3e19b3b317eec5cfdccb4685e7c46458b2b5480c0a95",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 12001,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "noLink",
+     "lamps": 0,
+     "reason": "stale"
+    }
+   },
+   {
+    "at": 12002,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f0000000000000003277f6e102c0ac40ca4c88dd8dbfdb17adde5bf30e4d30872d1b1fd4d6a7e8f3cdc88",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 12002,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "noLink",
+     "lamps": 0,
+     "reason": "stale"
+    }
+   },
+   {
+    "at": 12003,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f000000000000000457988a840bc1fcc7767b2f89f3ec1291b6ce7f0c28f3accf41940f813585eca7471f",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 12003,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "noLink",
+     "lamps": 0,
+     "reason": "stale"
+    }
+   },
+   {
+    "at": 12004,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f0000000000000005fda0b379e8505d2d6d1ad3b4fb3f00fb10a2b34ae4fdbe4ac2cdb146a2ddca84710e",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 12004,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "noLink",
+     "lamps": 0,
+     "reason": "stale"
+    }
+   }
+  ]
+ },
+ {
+  "name": "slow-from-the-start",
+  "why": "Every frame is four seconds late from the first. A least-delay filter would call them fresh; the guard does not.",
+  "startedMs": -500,
+  "steps": [
+   {
+    "at": 100,
+    "do": "challenge",
+    "nonce": "20272e353c434a51585f666d747b8289",
+    "message": "01100120272e353c434a51585f666d747b8289"
+   },
+   {
+    "at": 4200,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f00000000000000004565ca6cd65ff62586cd3f45aae3618dc2d2223ee3ccb944a3d7fb652d693cf07ae252bda6ec26d083bf45969356392f1f1c",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 4200,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "noLink",
+     "lamps": 0,
+     "reason": "stale"
+    }
+   },
+   {
+    "at": 5200,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f0000000000000001ffdc700045adc4345931548c662f65d3ae3fac7f92bc9ddf718d918a1a10de57170c",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 5200,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "noLink",
+     "lamps": 0,
+     "reason": "stale"
+    }
+   },
+   {
+    "at": 6200,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f0000000000000002c85400df236f27497f2302cc3e19b3b317eec064541ddef17b295ae5778352973e5c",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 6200,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "noLink",
+     "lamps": 0,
+     "reason": "stale"
+    }
+   },
+   {
+    "at": 7200,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f0000000000000003277f6e102c0ac334a4c88dd8dbfdb17adde58a901886c662e439dc359265b0e397c4",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 7200,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "noLink",
+     "lamps": 0,
+     "reason": "stale"
+    }
+   }
+  ]
+ },
+ {
+  "name": "loose-anchor",
+  "why": "A challenge delayed on the way up gives a loose bound: grey until a quicker one tightens it.",
+  "startedMs": -500,
+  "steps": [
+   {
+    "at": 100,
+    "do": "challenge",
+    "nonce": "20272e353c434a51585f666d747b8289",
+    "message": "01100120272e353c434a51585f666d747b8289"
+   },
+   {
+    "at": 5180,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f00000000000000004565ca6cd65fe50186cd3f45aae3618dc2d2223ee3ccb944a3d7fb652d693cf07ae2b928c03457ae44ed77450664c38801bf",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 5180,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "noLink",
+     "lamps": 0,
+     "reason": "stale"
+    }
+   },
+   {
+    "at": 6200,
+    "do": "challenge",
+    "nonce": "3f464d545b626970777e858c939aa1a8",
+    "message": "0110013f464d545b626970777e858c939aa1a8"
+   },
+   {
+    "at": 6360,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f0000000000000001ffdc700045add80c5931548c662f64ede97369bce02dc5090c14202e2ffea9545d06e08ca47c9d35635e5c4f2850696122f0",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 6360,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "lit",
+     "lamps": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "replay-and-reorder",
+  "why": "A frame seen before, or older than one already taken, changes nothing.",
+  "startedMs": -500,
+  "steps": [
+   {
+    "at": 100,
+    "do": "challenge",
+    "nonce": "20272e353c434a51585f666d747b8289",
+    "message": "01100120272e353c434a51585f666d747b8289"
+   },
+   {
+    "at": 260,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f00000000000000004565ca6cd65ff65986cd3f45aae3618dc2d2223ee3ccb944a3d7fb652d693cf07ae2ed7d964408d570ffce6a2ea7ce0c407e",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 700,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f0000000000000002c85400df236f2d897f2302cc3e19b3b314ee3b5f2f1675585dffa318d1270db68f28",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 710,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f0000000000000001ffdc700045adc1705931548c662f65d3ae3f6d491b0b0af2227ba2d0e1911d76ed30",
+    "expect": {
+     "accepted": false,
+     "reason": "replay"
+    }
+   },
+   {
+    "at": 720,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f0000000000000002c85400df236f2d897f2302cc3e19b3b314ee3b5f2f1675585dffa318d1270db68f28",
+    "expect": {
+     "accepted": false,
+     "reason": "replay"
+    }
+   },
+   {
+    "at": 730,
+    "do": "state",
+    "input": 2,
+    "expect": {
+     "kind": "lit",
+     "lamps": 1
+    }
+   },
+   {
+    "at": 730,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "clear",
+     "lamps": 0
+    }
+   }
+  ]
+ },
+ {
+  "name": "recorded-session",
+  "why": "A recording of an earlier session answers none of this viewer's challenges and is never taken up.",
+  "startedMs": -500,
+  "steps": [
+   {
+    "at": 100,
+    "do": "challenge",
+    "nonce": "20272e353c434a51585f666d747b8289",
+    "message": "01100120272e353c434a51585f666d747b8289"
+   },
+   {
+    "at": 400,
+    "do": "receive",
+    "message": "0101202122232425262728292a2b2c2d2e2f0000000000000000d1952f6da86ebad2d98ee1f435846435f926449c36482ce7a5da4bdb12534f525d41449eedcf87edf01374004fca40e57abb",
+    "expect": {
+     "accepted": false,
+     "reason": "unanchored"
+    }
+   },
+   {
+    "at": 400,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "connecting",
+     "lamps": 0
+    }
+   },
+   {
+    "at": 3100,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "noLink",
+     "lamps": 0,
+     "reason": "noData"
+    }
+   },
+   {
+    "at": 3200,
+    "do": "challenge",
+    "nonce": "3f464d545b626970777e858c939aa1a8",
+    "message": "0110013f464d545b626970777e858c939aa1a8"
+   },
+   {
+    "at": 3360,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f00000000000000004565ca6cd65ffa3d86cd3f45aae36192a3b14359c2ef986b82341a82cc4a1df07ae27dc5fb1069d789d82c6f27d5a12815a5",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 3360,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "lit",
+     "lamps": 1
+    }
+   },
+   {
+    "at": 3400,
+    "do": "receive",
+    "message": "0101202122232425262728292a2b2c2d2e2f0000000000000000d1952f6da86ebad2d98ee1f435846435f926449c36482ce7a5da4bdb12534f525d41449eedcf87edf01374004fca40e57abb",
+    "expect": {
+     "accepted": false,
+     "reason": "unanchored"
+    }
+   },
+   {
+    "at": 3400,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "lit",
+     "lamps": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "new-session",
+  "why": "A restarted publisher is believed only once it answers a challenge; the old colour ages out meanwhile.",
+  "startedMs": -500,
+  "steps": [
+   {
+    "at": 100,
+    "do": "challenge",
+    "nonce": "20272e353c434a51585f666d747b8289",
+    "message": "01100120272e353c434a51585f666d747b8289"
+   },
+   {
+    "at": 260,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f00000000000000004565ca6cd65ff65986cd3f45aae3618dc2d2223ee3ccb944a3d7fb652d693cf07ae2ed7d964408d570ffce6a2ea7ce0c407e",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 2100,
+    "do": "receive",
+    "message": "0101303132333435363738393a3b3c3d3e3f000000000000000029653176e7c3d822742c4e3697119d0fa95d1dc59371de03aabd65f947ec6996f93c",
+    "expect": {
+     "accepted": false,
+     "reason": "unanchored"
+    }
+   },
+   {
+    "at": 2100,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "lit",
+     "lamps": 1
+    }
+   },
+   {
+    "at": 3100,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "noLink",
+     "lamps": 0,
+     "reason": "stale"
+    }
+   },
+   {
+    "at": 3200,
+    "do": "challenge",
+    "nonce": "3f464d545b626970777e858c939aa1a8",
+    "message": "0110013f464d545b626970777e858c939aa1a8"
+   },
+   {
+    "at": 3360,
+    "do": "receive",
+    "message": "0101303132333435363738393a3b3c3d3e3f0000000000000001baba731f22393c0f58240dc577a2e53b232c278cedbb68b6d7068ef4d2ad1677cbeffc06d826bd1f0f300ff7cefca2666e28",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 3360,
+    "do": "state",
+    "input": 4,
+    "expect": {
+     "kind": "lit",
+     "lamps": 1
+    }
+   },
+   {
+    "at": 3360,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "clear",
+     "lamps": 0
+    }
+   }
+  ]
+ },
+ {
+  "name": "old-confirmation",
+  "why": "The age counts from when the source confirmed the table, not from when the frame was sealed.",
+  "startedMs": -500,
+  "steps": [
+   {
+    "at": 5000,
+    "do": "challenge",
+    "nonce": "20272e353c434a51585f666d747b8289",
+    "message": "01100120272e353c434a51585f666d747b8289"
+   },
+   {
+    "at": 5160,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f00000000000000004565ca6cd65fe53586cd35adaae3618dc2d2223ee3ccb944a3d7fb652d693cf07ae214050563a5dfcfd1f3760978ebf81ba8",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 5160,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "lit",
+     "lamps": 1
+    }
+   },
+   {
+    "at": 5300,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "noLink",
+     "lamps": 0,
+     "reason": "stale"
+    }
+   },
+   {
+    "at": 6200,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f0000000000000001ffdc700045add75059315f50662f65d3ae3fcca1df3e6ce674429cf65ac1c3cb414c",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 6200,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "noLink",
+     "lamps": 0,
+     "reason": "stale"
+    }
+   }
+  ]
+ },
+ {
+  "name": "per-input",
+  "why": "TSL confirms display by display: one display's silence greys it alone.",
+  "startedMs": -500,
+  "steps": [
+   {
+    "at": 5000,
+    "do": "challenge",
+    "nonce": "20272e353c434a51585f666d747b8289",
+    "message": "01100120272e353c434a51585f666d747b8289"
+   },
+   {
+    "at": 5160,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f00000000000000004565ca6cd65fe53582ce3f45aae3618dc2d2223ee3ccb944a3d7fb652d693cf37ae27fd994d49124a0695dc93697eaf09d82f01cb235d620",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 5160,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "lit",
+     "lamps": 1
+    }
+   },
+   {
+    "at": 5300,
+    "do": "state",
+    "input": 2,
+    "expect": {
+     "kind": "noLink",
+     "lamps": 0,
+     "reason": "stale"
+    }
+   },
+   {
+    "at": 5300,
+    "do": "state",
+    "input": 3,
+    "expect": {
+     "kind": "noLink",
+     "lamps": 0,
+     "reason": "noData"
+    }
+   }
+  ]
+ },
+ {
+  "name": "source-lost",
+  "why": "The publisher says its source link is down: grey, whatever the lamps say.",
+  "startedMs": -500,
+  "steps": [
+   {
+    "at": 100,
+    "do": "challenge",
+    "nonce": "20272e353c434a51585f666d747b8289",
+    "message": "01100120272e353c434a51585f666d747b8289"
+   },
+   {
+    "at": 260,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f00000000000000004565ca6cd65ff65986cd3f45aae3618dc2d2223ee3ccb944a3d7fb652d693cf07ae2ed7d964408d570ffce6a2ea7ce0c407e",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 1000,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f0000000000000001ffdc700045adc3325831548c662f65d3ae3f96f659889e43f4cd037c5bcbd958b3a9",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 1000,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "noLink",
+     "lamps": 0,
+     "reason": "linkDown"
+    }
+   }
+  ]
+ },
+ {
+  "name": "publisher-gone",
+  "why": "The relay reports the publisher gone: grey at once, and a later frame alone brings it back only if fresh.",
+  "startedMs": -500,
+  "steps": [
+   {
+    "at": 100,
+    "do": "challenge",
+    "nonce": "20272e353c434a51585f666d747b8289",
+    "message": "01100120272e353c434a51585f666d747b8289"
+   },
+   {
+    "at": 260,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f00000000000000004565ca6cd65ff65986cd3f45aae3618dc2d2223ee3ccb944a3d7fb652d693cf07ae2ed7d964408d570ffce6a2ea7ce0c407e",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 300,
+    "do": "presence",
+    "present": false
+   },
+   {
+    "at": 300,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "noLink",
+     "lamps": 0,
+     "reason": "publisherAbsent"
+    }
+   },
+   {
+    "at": 900,
+    "do": "presence",
+    "present": true
+   },
+   {
+    "at": 900,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "connecting",
+     "lamps": 0
+    }
+   },
+   {
+    "at": 1000,
+    "do": "challenge",
+    "nonce": "3f464d545b626970777e858c939aa1a8",
+    "message": "0110013f464d545b626970777e858c939aa1a8"
+   },
+   {
+    "at": 1160,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f0000000000000001ffdc700045adc4bc5931548c662f64ede97369bce02dc5090c14202e2ffea9545d06e299eeda398fad03d822db6f3e07151d",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 1160,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "lit",
+     "lamps": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "anchor-expiry",
+  "why": "An answer older than two minutes no longer bounds anything.",
+  "startedMs": -500,
+  "steps": [
+   {
+    "at": 100,
+    "do": "challenge",
+    "nonce": "20272e353c434a51585f666d747b8289",
+    "message": "01100120272e353c434a51585f666d747b8289"
+   },
+   {
+    "at": 260,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f00000000000000004565ca6cd65ff65986cd3f45aae3618dc2d2223ee3ccb944a3d7fb652d693cf07ae2ed7d964408d570ffce6a2ea7ce0c407e",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 119000,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f0000000000000001ffdc700045ac10f05931548c662f65d3ae3f034411f95f39bb4e82442d6e0d0bc915",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 119000,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "lit",
+     "lamps": 1
+    }
+   },
+   {
+    "at": 121000,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f0000000000000002c85400df236ef7957f2302cc3e19b3b317eeee560aa7ccb9deba0a78e5db800cba08",
+    "expect": {
+     "accepted": false,
+     "reason": "unanchored"
+    }
+   },
+   {
+    "at": 121100,
+    "do": "challenge",
+    "nonce": "3f464d545b626970777e858c939aa1a8",
+    "message": "0110013f464d545b626970777e858c939aa1a8"
+   },
+   {
+    "at": 121260,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f0000000000000003277f6e102c0b16e8a4c88dd8dbfdb0449aa97ba57640f8fcfb7a7f88d45c1777eee4b270222d9f32127c5eef6906038510b5",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 121260,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "lit",
+     "lamps": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "damaged",
+  "why": "A frame with one bit changed does not authenticate.",
+  "startedMs": -500,
+  "steps": [
+   {
+    "at": 100,
+    "do": "challenge",
+    "nonce": "20272e353c434a51585f666d747b8289",
+    "message": "01100120272e353c434a51585f666d747b8289"
+   },
+   {
+    "at": 260,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f00000000000000004565ca6cd65ff65986cd3f45aae3618dc2d2223ee3ccb944a3d7fb652d693cf07ae2ed7d964408d570ffce6a2ea7ce0c407e",
+    "expect": {
+     "accepted": true,
+     "reason": "state"
+    }
+   },
+   {
+    "at": 1100,
+    "do": "receive",
+    "message": "0101101112131415161718191a1b1c1d1e1f0000000000000001ffdc700045adc36c5931548c662f64d3ad3fd50678dc3347f0255027c6f08f5625a1",
+    "expect": {
+     "accepted": false,
+     "reason": "authentication"
+    }
+   },
+   {
+    "at": 1100,
+    "do": "state",
+    "input": 1,
+    "expect": {
+     "kind": "lit",
+     "lamps": 1
+    }
+   }
+  ]
+ }
+]

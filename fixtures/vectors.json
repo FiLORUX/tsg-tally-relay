@@ -1,0 +1,132 @@
+{
+ "protocol": 1,
+ "publisherToken": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+ "roomSecret": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+ "roomId": "72f9d37e58af13094d3adea3c581a324",
+ "viewToken": "63f1ee358302666b8bcb0517b591a385f70771d6fee10811ba972f50bace59db",
+ "viewHash": "d690ff39748f90f6690935c378e2666ea354c270653dd301333b77ef673e02ba",
+ "publisherAuthorization": "Bearer AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+ "viewerAuthorization": "Bearer Y_HuNYMCZmuLywUXtZGjhfcHcdb-4QgRupcvULrOWds",
+ "viewHeader": "1pD_OXSPkPZpCTXDeOJmbqNUwnBlPdMBMzt372c-Aro",
+ "roomPath": "/v1/rooms/cvnTflivEwlNOt6jxYGjJA",
+ "joinLink": "https://tally.thast.live/j#1.cvnTflivEwlNOt6jxYGjJA.oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr8",
+ "epoch": "101112131415161718191a1b1c1d1e1f",
+ "frameKey": "e25a514171f9e30bbedff73c04b117b6c236b08d5f3d5e83be691ba86a51b2c1",
+ "challenge": {
+  "nonce": "20272e353c434a51585f666d747b8289",
+  "wantsNames": true,
+  "message": "01100120272e353c434a51585f666d747b8289"
+ },
+ "frames": [
+  {
+   "name": "table",
+   "type": 1,
+   "sequence": 0,
+   "fields": {
+    "demo": false,
+    "sourceKind": 2,
+    "namesRevision": 1,
+    "echoes": [
+     "20272e353c434a51585f666d747b8289"
+    ],
+    "stampMs": 1000,
+    "link": true,
+    "perInput": false,
+    "tableAgeMs": 120,
+    "entries": [
+     {
+      "input": 1,
+      "lamps": 1,
+      "ageMs": 120
+     },
+     {
+      "input": 2,
+      "lamps": 2,
+      "ageMs": 120
+     },
+     {
+      "input": 80,
+      "lamps": 7,
+      "ageMs": 120
+     }
+    ]
+   },
+   "header": "0101101112131415161718191a1b1c1d1e1f0000000000000000",
+   "plaintext": "00000000000003e80102007800010120272e353c434a51585f666d747b828903010102025007",
+   "message": "0101101112131415161718191a1b1c1d1e1f00000000000000004565ca6cd65ff50586cd3f59aae2618dc2d2223ee3ccb944a3d7fb652d693cf27ae27dbfc6d533d226a40561482175309b41767c08cb"
+  },
+  {
+   "name": "per-input",
+   "type": 1,
+   "sequence": 1,
+   "fields": {
+    "demo": false,
+    "sourceKind": 1,
+    "namesRevision": 1,
+    "echoes": [],
+    "stampMs": 2000,
+    "link": true,
+    "perInput": true,
+    "tableAgeMs": 40,
+    "entries": [
+     {
+      "input": 3,
+      "lamps": 4,
+      "ageMs": 40
+     },
+     {
+      "input": 4,
+      "lamps": 0,
+      "ageMs": 65535
+     }
+    ]
+   },
+   "header": "0101101112131415161718191a1b1c1d1e1f0000000000000001",
+   "plaintext": "00000000000007d00501002800010002030400280400ffff",
+   "message": "0101101112131415161718191a1b1c1d1e1f0000000000000001ffdc700045adc7545d3254c0662e65d0ac3a3dcf86444a81977daf96955a4d29dde0efab0f3cfd09"
+  },
+  {
+   "name": "demo-link-down",
+   "type": 1,
+   "sequence": 2,
+   "fields": {
+    "demo": true,
+    "sourceKind": 4,
+    "namesRevision": 1,
+    "echoes": [],
+    "stampMs": 3000,
+    "link": false,
+    "perInput": false,
+    "tableAgeMs": 65535,
+    "entries": []
+   },
+   "header": "0101101112131415161718191a1b1c1d1e1f0000000000000002",
+   "plaintext": "0000000000000bb80204ffff00010000",
+   "message": "0101101112131415161718191a1b1c1d1e1f0000000000000002c85400df236f24697c25fd573e18b3b257ffc91b94cca33bb3b8975b00154be4"
+  },
+  {
+   "name": "names",
+   "type": 2,
+   "sequence": 3,
+   "fields": {
+    "stampMs": 3001,
+    "namesRevision": 1,
+    "names": [
+     {
+      "input": 1,
+      "short": "CAM1",
+      "long": "Camera 1"
+     },
+     {
+      "input": 2,
+      "short": "KRAN",
+      "long": "Kran vänster"
+     }
+    ]
+   },
+   "header": "0102101112131415161718191a1b1c1d1e1f0000000000000003",
+   "plaintext": "0000000000000bb9000102010443414d310843616d657261203102044b52414e0d4b72616e2076c3a46e73746572",
+   "message": "0102101112131415161718191a1b1c1d1e1f0000000000000003277f6e102c0ac40da5cb8fbddfbef036edec6c9f794cfaeaa5cef11f05affe38e2aeb19d261ab16c42fe243b66c17fac2645ac7e0e7ee1dff8c719f66913"
+  }
+ ]
+}
