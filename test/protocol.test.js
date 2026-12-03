@@ -84,7 +84,7 @@ test('the largest messages fit the relay limit', () => {
 });
 
 test('names are cut at a character, never inside one', () => {
-  assert.equal(truncateUtf8('ååå', 5), 'åå');
+  assert.equal(truncateUtf8('üüü', 5), 'üü');
   assert.equal(utf8(truncateUtf8('a😀b', 4)).length, 1);
 });
 

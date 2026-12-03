@@ -58,7 +58,7 @@ export async function vectors() {
       }, encodeState),
       await sealed('names', TYPE_NAMES, 3, {
         stampMs: 3001, namesRevision: 1,
-        names: [{ input: 1, short: 'CAM1', long: 'Camera 1' }, { input: 2, short: 'KRAN', long: 'Kran vänster' }],
+        names: [{ input: 1, short: 'CAM1', long: 'Camera 1' }, { input: 2, short: 'CRANE', long: 'Crane Zürich' }],
       }, encodeNames),
     ],
   };
