@@ -15,10 +15,13 @@
 // - A halt of the monotonic clock (clock.js) discards the table and starts a
 //   new publishing session, a new random epoch, before anything is stamped
 //   or sealed with the halted clock.
-// - A stall of the event loop longer than STALL_MS means packets may have
-//   waited in the receive queue, and a packet's time is the time it is read.
-//   The table is discarded and every read is dropped until a turn of the loop
-//   finds the queue empty.
+// - A packet is stamped with the last instant the receive queues were known
+//   empty, never with the instant it is read: a packet that waited in the
+//   queue while the loop did not run (a stall of any length) is then placed
+//   too old, never too recent. In ordinary running this costs at most one
+//   tick of age.
+// - A stall of the event loop longer than STALL_MS also discards the table,
+//   and every read is dropped until a turn of the loop finds the queue empty.
 // - Seals and sends run one at a time, strictly in sequence order. Node's
 //   AES-GCM can complete out of call order, and a viewer drops any frame whose
 //   sequence is below one it has taken.
@@ -65,6 +68,9 @@ export class Engine {
   #suspect = false;
   #droppedBefore = 0;
   #reads = 0;
+  #quietAt;
+  #window = false;
+  #reopen = false;
   #interval = null;
   #stopping = false;
   #silenceMs;
@@ -92,6 +98,8 @@ export class Engine {
     this.#createPublisher = createPublisher;
     this.#sealing = clock.sealing();
     clock.onHalt = (lostMs) => this.#halted(lostMs);
+    // The sockets are bound after the engine is made: nothing can have arrived before now.
+    this.#quietAt = clock.now();
   }
 
   /** Resolves when no session is being made and no frame is in flight. */
@@ -182,19 +190,23 @@ export class Engine {
   // ── The source's side ────────────────────────────────────────────────
 
   /**
-   * Called for every read from a source socket, before its bytes are used.
-   * Returns the instant the packets it holds were received, or null when
-   * they must be dropped.
+   * Called for every read from a source socket, and for every TCP connection
+   * accepted, before any bytes are used. Returns an instant no later than the
+   * arrival of the packets it holds (the last instant the receive queues were
+   * known empty), or null when they must be dropped.
    */
   read() {
     const now = this.#clock.now();
     this.#reads += 1;
     this.#alive(now);
+    // A window cannot be opened here, inside the poll phase: the rest of the
+    // queue may be read only in the next turn. The check phase opens one.
+    this.#reopenSoon();
     if (this.#suspect) {
       this.counts.dropped += 1;
       return null;
     }
-    return now;
+    return this.#quietAt;
   }
 
   /** One packet from `address`, received at `at` (from read()). */
@@ -214,6 +226,7 @@ export class Engine {
 
   tick() {
     this.#alive(this.#clock.now());
+    this.#openWindow();
     this.pump();
   }
 
@@ -402,23 +415,47 @@ export class Engine {
     if (this.#suspect) return;
     this.#suspect = true;
     this.#droppedBefore = this.counts.dropped;
-    this.#watchDrain();
+    this.#reopenSoon();
+  }
+
+  /** Opens a window from the check phase of this turn, outside the poll. */
+  #reopenSoon() {
+    if (this.#window || this.#reopen) return;
+    this.#reopen = true;
+    this.#immediate(() => {
+      this.#reopen = false;
+      this.#openWindow();
+    });
   }
 
   /**
-   * Ends the suspect state at the first turn of the event loop whose poll
-   * read nothing from any source socket: the receive queues were empty then,
-   * so whatever is read after it arrived after it.
+   * A window runs from an instant read outside the poll phase (the tick, in
+   * the timers phase, or a setImmediate, in the check phase) to the next
+   * check phase. A poll lies between the two; if nothing was read or
+   * accepted from any source socket by then, the receive queues were empty
+   * at that poll, so whatever is read later arrived after the window opened.
+   * Its opening instant becomes the stamp of later reads, and the window
+   * ends a suspect state. A UDP receive queue is drained by the poll that
+   * finds it readable; a TCP sender's own backlog is not, which is why every
+   * TCP connection is ended on a discard (`onDiscard`).
    */
-  #watchDrain() {
+  #openWindow() {
+    if (this.#window) return;
+    this.#window = true;
     const seen = this.#reads;
+    const halts = this.counts.halts;
+    // A halt found by this read discards the table first; the window is then judged on its own.
+    const openedAt = this.#clock.now();
     this.#immediate(() => {
-      if (!this.#suspect) return;
-      if (this.#reads === seen) {
+      this.#window = false;
+      if (this.#reads !== seen || this.counts.halts !== halts) {
+        this.#openWindow();
+        return;
+      }
+      if (openedAt > this.#quietAt) this.#quietAt = openedAt;
+      if (this.#suspect) {
         this.#suspect = false;
         this.#onEvent({ type: 'drained', dropped: this.counts.dropped - this.#droppedBefore });
-      } else {
-        this.#watchDrain();
       }
     });
   }

@@ -236,10 +236,13 @@ on this machine from the keep file's record, without contacting the relay.
   WSL2 on a sleeping laptop (WSL2's default NAT also keeps LAN UDP out).
   Never restore a running sharer from a snapshot, or clone one: the same
   session would repeat its nonces.
-- An event loop stopped for more than 250 ms (SIGSTOP, swap): the table is
-  discarded and packets that waited are dropped until a read finds the queue
-  empty. A shorter stall is not detected; a packet it delays is stamped that
-  much late, as one delayed on the network is.
+- Every packet is stamped with the last instant the receive queues were
+  known empty, not the instant it is read. A packet that waited in the queue
+  while the event loop was stopped (SIGSTOP, swap), for any length of time,
+  is placed older than it is, never more recent: a stall shortens a colour
+  and never lengthens it. In ordinary running this adds up to one 50 ms
+  tick to an age. A stop of more than 250 ms also discards the table, and
+  packets are dropped until a turn of the loop reads nothing.
 - One sharer per code. A second on the same keep file or port stops on this
   machine. A copy of the keep file elsewhere takes the share over; the older
   sharer exits 5 and stays down.

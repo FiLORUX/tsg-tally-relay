@@ -494,7 +494,54 @@ describe('the sharer on a host whose clocks halt, stall or slew', () => {
     assert.equal(w.shows(1).kind, 'lit');
   });
 
-  async function fastClock(agePadMs) {
+  test(`a stall under ${STALL_MS} ms that holds the source's last RED never shows it for three seconds or more`, async (t) => {
+    // The last RED leaves the sender 5 ms into a stall too short to be
+    // counted, and waits in the receive queue until the loop runs again.
+    // Read then, it must not be stamped with the instant it was read.
+    let undetected = 0;
+    let longest = 0;
+    let shortest = Infinity;
+    for (const stallMs of [0, 100, 150, 200, 240]) {
+      for (const phase of [0, 10, 20, 30, 40]) {
+        const w = new World();
+        await w.start();
+        await w.run(2000 + phase, { each: repeating(w, { to: 2000 }) });
+        let sentAt;
+        if (stallMs === 0) {
+          w.send(1, LAMP_RED);
+          sentAt = w.t;
+        } else {
+          w.running = false;
+          for (let spent = 0; spent < stallMs; spent += 5) {
+            if (spent === 5) {
+              w.send(1, LAMP_RED);
+              sentAt = w.t;
+            }
+            await w.step(5);
+          }
+          w.running = true;
+        }
+        let lastLit = null;
+        while (w.t < sentAt + 5000) {
+          await w.step(5);
+          w.check([1]);
+          if (w.shows(1).kind === 'lit') lastLit = w.t;
+        }
+        if (w.engine.counts.stalls > 0) continue;
+        if (stallMs >= 150) undetected += 1;
+        longest = Math.max(longest, lastLit - sentAt);
+        shortest = Math.min(shortest, lastLit - sentAt);
+      }
+    }
+    assert.ok(undetected >= 10, `${undetected} stalls of 150 ms or more went uncounted; the case proves nothing`);
+    assert.ok(longest < FRESHNESS_MS, `RED shown ${longest} ms after the datagram`);
+    // A stamp that never moves on would pass the bound by showing nothing.
+    assert.ok(shortest > FRESHNESS_MS - 400, `RED ended only ${shortest} ms after the datagram`);
+    t.diagnostic(`${undetected} uncounted stalls of 150 ms or more; RED ended ${shortest} to ${longest} ms after the datagram`);
+  });
+
+  /** `from`: the sender's phase against the 50 ms tick; 20 puts each packet 10 ms after a tick. */
+  async function fastClock(agePadMs, from = 0) {
     // The sharer's clock runs 500 ppm fast (an NTP daemon at the kernel's
     // limit) and the viewer's is exact. The viewer's join challenge reaches
     // the sharer in 1 ms and is answered at once, so nothing hides the error:
@@ -502,16 +549,18 @@ describe('the sharer on a host whose clocks halt, stall or slew', () => {
     // source goes quiet so that its last frames are placed with it.
     const w = new World({ sharerPpm: 500, up: 1, down: 30, agePadMs });
     await w.start({ attachOnChallenge: true });
-    const sender = repeating(w, { to: 116_000 });
+    const sender = repeating(w, { from, to: 116_000 });
     await w.run(121_000, { each: sender, dt: 10 });
   }
 
   test('a sharer clock 500 ppm fast is covered by the age pad', async () => {
     await fastClock(AGE_PAD_MS);
+    await fastClock(AGE_PAD_MS, 20);
   });
 
   test('without the pad the same fast clock shows RED past three seconds: the scenario has teeth', async () => {
-    await assert.rejects(fastClock(0), /without a confirmation under 3 s old/);
+    // Packets read just after a tick are stamped with little lag, so the pad is what covers the slew.
+    await assert.rejects(fastClock(0, 20), /without a confirmation under 3 s old/);
   });
 });
 
