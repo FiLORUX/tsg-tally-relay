@@ -123,8 +123,14 @@ found 18.19.0.`); Node.js 22 or later comes from nodejs.org or NodeSource.
 
 Keys on a terminal: `N` new code, then `Y` (any other key, or 10 s, cancels);
 `C` the code again; `Ctrl-C` stop. Exit status: 0 stopped; 1 internal error;
-2 usage, keep file or lock; 3 source port; 4 code revoked or refused; 5 share
-taken over.
+2 usage or keep file; 3 source port; 4 code revoked or refused; 5 share
+taken over; 6 keep file in use by a running sharer.
+
+The keep file's lock, `FILE.lock`, records the process id, the boot
+(`/proc/sys/kernel/random/boot_id`) and the process's start time. A lock
+left by a power cut or a kill is taken over at the next start, even when
+its process id now belongs to another process; without `/proc` (macOS,
+Windows) the process id alone decides.
 
 ### Status
 
@@ -188,7 +194,7 @@ ExecStart=/usr/bin/node /opt/tsg-tally-relay/share/cli.js --keep %S/thast-tally-
 DynamicUser=yes
 StateDirectory=thast-tally-share
 Restart=on-failure
-RestartSec=2
+RestartSec=5
 RestartPreventExitStatus=2 4 5
 
 [Install]
@@ -197,6 +203,9 @@ WantedBy=multi-user.target
 
 The code on a terminal: `sudo node /opt/tsg-tally-relay/share/cli.js --keep /var/lib/thast-tally-share/code.json --show`.
 A new code: stop the service, `--new-code` with the same `--keep`, start it.
+Exit 6 is not exempt from restart: the service starts once the sharer
+holding its keep file stops; 5 s between starts stays inside systemd's
+default start limit.
 Run as root, `--new-code` keeps the file's owner.
 
 launchd (a LaunchAgent; not verified on macOS):

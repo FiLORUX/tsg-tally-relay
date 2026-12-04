@@ -10,7 +10,7 @@ import { resolve } from 'node:path';
 import { parseArgs, USAGE, UsageError } from './args.js';
 import { bootClock, SharerClock } from './clock.js';
 import {
-  DEFAULT_HOST, derive, ensureFolder, KeepError, lockKeep, makeCode, readKeep, sameCode, updateKeep, utc, writeKeep, defaultKeepPath,
+  DEFAULT_HOST, derive, ensureFolder, KeepError, KeepInUseError, lockKeep, makeCode, readKeep, sameCode, updateKeep, utc, writeKeep, defaultKeepPath,
 } from './code.js';
 import { Engine } from './engine.js';
 import { RelayLink, Revoker } from './link.js';
@@ -22,7 +22,7 @@ import { Mapping } from './tsl.js';
 import { commit, VERSION } from './version.js';
 import { connect as openSocket } from './ws.js';
 
-export const EXIT = Object.freeze({ stopped: 0, internal: 1, usage: 2, source: 3, code: 4, takenOver: 5 });
+export const EXIT = Object.freeze({ stopped: 0, internal: 1, usage: 2, source: 3, code: 4, takenOver: 5, inUse: 6 });
 
 const STOP_TEXT = Object.freeze({
   'taken-over': 'share taken over by another sharer of this code',
@@ -124,7 +124,8 @@ async function newCode({ options, keepPath, stdout, platform, fail }) {
   try {
     release = await lockKeep(keepPath);
   } catch (error) {
-    if (error instanceof KeepError) return fail(`${error.message}. Press N in that sharer, or stop it first.`, EXIT.usage);
+    if (error instanceof KeepInUseError) return fail(`${error.message}. Press N in that sharer, or stop it first.`, EXIT.inUse);
+    if (error instanceof KeepError) return fail(`${error.message}.`, EXIT.usage);
     throw error;
   }
   try {
@@ -173,6 +174,7 @@ async function run({ options, keepPath, env, stdout, stderr, stdin, platform, en
     }
   } catch (error) {
     release();
+    if (error instanceof KeepInUseError) return fail(`${error.message}. Stop that sharer first.`, EXIT.inUse);
     if (error instanceof KeepError) return fail(error.message, EXIT.usage);
     throw error;
   }

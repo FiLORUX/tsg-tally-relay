@@ -39,6 +39,15 @@ export class KeepError extends Error {
   }
 }
 
+/** The keep file's lock is held by a running sharer (exit 6). */
+export class KeepInUseError extends KeepError {
+  constructor(path, lockPath, holder) {
+    super(`${path}: in use by process ${holder} (lock ${lockPath})`);
+    this.code = 'EKEEPINUSE';
+    this.holder = holder;
+  }
+}
+
 /** A relay host a code may name: a lower-case DNS name with a dot, as a join link requires. */
 export function isHost(host) {
   return typeof host === 'string' && decodeJoinLink(`https://${host}/j#1.${'A'.repeat(22)}.${'A'.repeat(43)}`) !== null;
@@ -230,21 +239,69 @@ function alive(pid) {
 }
 
 /**
- * Takes the keep file's lock: FILE.lock, created exclusively, holding this
- * process's id. A second sharer, or --new-code, on the same file stops here,
- * before any relay connection. A lock left by a process that no longer runs
- * is taken over. Returns a release function.
+ * What tells a process apart from a later one given the same id: the boot
+ * (Linux's boot_id) and the process's start time in clock ticks since boot
+ * (field 22 of /proc/PID/stat, read after the last ')' since the command
+ * name may hold spaces). Each is null where /proc is absent.
  */
-export async function lockKeep(path, { pid = process.pid, isAlive = alive } = {}) {
+export const processIdentity = Object.freeze({
+  boot() {
+    try {
+      return readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim() || null;
+    } catch {
+      return null;
+    }
+  },
+  start(pid) {
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+      return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] ?? null;
+    } catch {
+      return null;
+    }
+  },
+});
+
+/** `PID BOOT START`, `-` for what cannot be read; a lock of the earlier form holds the id alone. */
+function parseLock(text) {
+  const [pid, boot, start] = text.trim().split(/\s+/);
+  const known = (value) => (value && value !== '-' ? value : null);
+  return { pid: Number.parseInt(pid, 10), boot: known(boot), start: known(start) };
+}
+
+/**
+ * Whether the process a lock names still runs. After a power cut or a kill
+ * the lock stays, and its id may belong to another process by the next
+ * start, most likely at boot: a lock from another boot, or whose id now
+ * runs a process started at another time, is stale. Where neither can be
+ * read, the id alone decides.
+ */
+function holderRuns(held, isAlive, identity) {
+  const boot = identity.boot();
+  if (held.boot && boot && held.boot !== boot) return false;
+  if (!isAlive(held.pid)) return false;
+  const start = identity.start(held.pid);
+  return !(held.start && start && held.start !== start);
+}
+
+/**
+ * Takes the keep file's lock: FILE.lock, created exclusively, holding this
+ * process's id, boot and start time. A second sharer, or --new-code, on the
+ * same file stops here, before any relay connection, with KeepInUseError.
+ * A lock left by a process that no longer runs is taken over. Returns a
+ * release function.
+ */
+export async function lockKeep(path, { pid = process.pid, isAlive = alive, identity = processIdentity } = {}) {
   const lockPath = `${path}.lock`;
+  const text = `${pid} ${identity.boot() ?? '-'} ${identity.start(pid) ?? '-'}\n`;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       const handle = await fs.open(lockPath, fsc.O_WRONLY | fsc.O_CREAT | fsc.O_EXCL | NOFOLLOW, 0o600);
-      await handle.writeFile(`${pid}\n`);
+      await handle.writeFile(text);
       await handle.close();
       return () => {
         try {
-          if (readFileSync(lockPath, 'utf8').trim() === String(pid)) unlinkSync(lockPath);
+          if (readFileSync(lockPath, 'utf8') === text) unlinkSync(lockPath);
         } catch {
           // Already gone.
         }
@@ -252,21 +309,21 @@ export async function lockKeep(path, { pid = process.pid, isAlive = alive } = {}
     } catch (error) {
       if (error.code !== 'EEXIST') throw new KeepError(`${lockPath}: cannot be created (${error.code})`);
     }
-    let holder = null;
-    let identity = null;
+    let held = null;
+    let inode = null;
     try {
       const stat = await fs.lstat(lockPath);
-      identity = stat.ino;
-      holder = Number.parseInt(await fs.readFile(lockPath, 'utf8'), 10);
+      inode = stat.ino;
+      held = parseLock(await fs.readFile(lockPath, 'utf8'));
     } catch {
       continue;
     }
-    if (Number.isInteger(holder) && holder > 0 && holder !== pid && isAlive(holder)) {
-      throw new KeepError(`${path}: in use by process ${holder} (lock ${lockPath})`);
+    if (Number.isInteger(held.pid) && held.pid > 0 && held.pid !== pid && holderRuns(held, isAlive, identity)) {
+      throw new KeepInUseError(path, lockPath, held.pid);
     }
     try {
       // Removed only if it is still the lock just read.
-      if ((await fs.lstat(lockPath)).ino === identity) await fs.unlink(lockPath);
+      if ((await fs.lstat(lockPath)).ino === inode) await fs.unlink(lockPath);
     } catch {
       // Taken or removed meanwhile; try again.
     }

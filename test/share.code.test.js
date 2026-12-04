@@ -13,9 +13,9 @@ import { PassThrough } from 'node:stream';
 
 import { fromHex, toBase64Url, toHex } from '../protocol/bytes.js';
 import {
-  decodeKeep, defaultKeepPath, derive, encodeKeep, isHost, KeepError, lockKeep, makeCode, readKeep, sameCode, updateKeep, writeKeep,
+  decodeKeep, defaultKeepPath, derive, encodeKeep, isHost, KeepError, KeepInUseError, lockKeep, makeCode, processIdentity, readKeep, sameCode, updateKeep, writeKeep,
 } from '../share/code.js';
-import { main } from '../share/main.js';
+import { EXIT, main } from '../share/main.js';
 
 const vectors = JSON.parse(await readFile(new URL('../fixtures/vectors.json', import.meta.url), 'utf8'));
 const folder = await mkdtemp(join(tmpdir(), 'tally-share-code-'));
@@ -146,11 +146,67 @@ describe('the keep file', () => {
     const release = await lockKeep(path, { pid: 1111, isAlive: () => true });
     await assert.rejects(lockKeep(path, { pid: 2222, isAlive: () => true }), /in use by process 1111/);
     const taken = await lockKeep(path, { pid: 3333, isAlive: () => false });
-    assert.equal((await readFile(`${path}.lock`, 'utf8')).trim(), '3333');
+    assert.match(await readFile(`${path}.lock`, 'utf8'), /^3333 /);
     release();
-    assert.equal((await readFile(`${path}.lock`, 'utf8')).trim(), '3333', 'a release never removes another holder\'s lock');
+    assert.match(await readFile(`${path}.lock`, 'utf8'), /^3333 /, 'a release never removes another holder\'s lock');
     taken();
     await assert.rejects(stat(`${path}.lock`));
+  });
+});
+
+describe('the lock after a power cut or a kill', () => {
+  const identity = (boot, starts) => ({ boot: () => boot, start: (pid) => starts[pid] ?? null });
+
+  test('records the process, its boot and its start time', async () => {
+    const path = fresh();
+    const release = await lockKeep(path, { pid: 1111, identity: identity('boot-a', { 1111: '500' }) });
+    assert.equal(await readFile(`${path}.lock`, 'utf8'), '1111 boot-a 500\n');
+    release();
+  });
+
+  test('a lock from an earlier boot is taken over, though its process id now runs', async () => {
+    const path = fresh();
+    await lockKeep(path, { pid: 1, identity: identity('boot-a', { 1: '12' }) });
+    const release = await lockKeep(path, { pid: 2222, isAlive: () => true, identity: identity('boot-b', { 1: '12', 2222: '900' }) });
+    assert.match(await readFile(`${path}.lock`, 'utf8'), /^2222 boot-b 900/);
+    release();
+  });
+
+  test('a lock whose process id now runs another process is taken over', async () => {
+    const path = fresh();
+    await lockKeep(path, { pid: 1111, identity: identity('boot-a', { 1111: '500' }) });
+    const release = await lockKeep(path, { pid: 2222, isAlive: () => true, identity: identity('boot-a', { 1111: '777', 2222: '900' }) });
+    assert.match(await readFile(`${path}.lock`, 'utf8'), /^2222 /);
+    release();
+  });
+
+  test('the same process in the same boot holds it: KeepInUseError, naming the holder', async () => {
+    const path = fresh();
+    const release = await lockKeep(path, { pid: 412, identity: identity('boot-a', { 412: '500' }) });
+    await assert.rejects(lockKeep(path, { pid: 2222, isAlive: () => true, identity: identity('boot-a', { 412: '500' }) }),
+      (error) => error instanceof KeepInUseError && error.holder === 412 && /in use by process 412/.test(error.message));
+    release();
+  });
+
+  test('where neither boot nor start can be read, and for a lock of the earlier form, the process id alone decides', async () => {
+    const path = fresh();
+    await writeFile(`${path}.lock`, '1\n');
+    await assert.rejects(lockKeep(path, { pid: 2222, isAlive: () => true, identity: identity(null, {}) }), /in use by process 1/);
+    await assert.rejects(lockKeep(path, { pid: 2222, isAlive: () => true }), /in use by process 1/);
+    (await lockKeep(path, { pid: 2222, isAlive: () => false, identity: identity(null, {}) }))();
+  });
+
+  test('on this host a start time reads the same twice', { skip: processIdentity.start(process.pid) === null ? 'no /proc' : false }, () => {
+    assert.match(processIdentity.start(process.pid), /^\d+$/);
+    assert.equal(processIdentity.start(process.pid), processIdentity.start(process.pid));
+  });
+
+  test('a supervisor restart after a power cut starts, though the lock names process 1', { skip: processIdentity.boot() === null ? 'no /proc' : false }, async () => {
+    const path = fresh();
+    await writeKeep(path, { code: makeCode('tally.thast.live', { random: fixed(12) }) });
+    await writeFile(`${path}.lock`, '1 00000000-0000-0000-0000-earlier-boot 5\n');
+    const result = await run(['--keep', path, '--new-code']);
+    assert.equal(result.status, 0, result.stderr);
   });
 });
 
@@ -160,11 +216,11 @@ describe('refusals before any relay connection', () => {
     await writeKeep(path, { code: makeCode('tally.thast.live', { random: fixed(11) }) });
     const release = await lockKeep(path, { pid: process.ppid, isAlive: () => true });
     const result = await run(['--keep', path, '--log', '--port', '18900']);
-    assert.equal(result.status, 2);
-    assert.match(result.stderr, new RegExp(`in use by process ${process.ppid}`));
+    assert.equal(result.status, EXIT.inUse);
+    assert.match(result.stderr, new RegExp(`in use by process ${process.ppid} \\(lock .*\\)\\. Stop that sharer first\\.`));
     const replaced = await run(['--keep', path, '--new-code']);
-    assert.equal(replaced.status, 2);
-    assert.match(replaced.stderr, /Press N in that sharer, or stop it first/);
+    assert.equal(replaced.status, EXIT.inUse);
+    assert.match(replaced.stderr, new RegExp(`in use by process ${process.ppid} \\(lock .*\\)\\. Press N in that sharer, or stop it first\\.`));
     release();
   });
 
