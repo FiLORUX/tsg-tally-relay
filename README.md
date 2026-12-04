@@ -29,13 +29,14 @@ repository.
 ## Quick start
 
 ```bash
-npm test                 # protocol, delay guard, pages; no dependencies
+npm test                 # protocol, delay guard, pages, sharer; no dependencies
 npx wrangler dev         # the relay on this machine
 npx wrangler deploy      # to your own Cloudflare account
 ```
 
-The room tests run in a local Workers runtime when an installed Wrangler is
-named; without the variable they are reported as skipped:
+The room tests and the sharer's end-to-end test run in a local Workers
+runtime when an installed Wrangler is named; without the variable they are
+reported as skipped:
 
 ```bash
 TALLY_WRANGLER=/path/to/node_modules/wrangler/bin/wrangler.js npm test
@@ -52,6 +53,7 @@ at once.
 | `worker/` | Routing, one Durable Object per room, rate limits, the association file and landing page |
 | `protocol/` | Reference implementation of publisher and viewer; the app is written against it |
 | `fixtures/` | Byte vectors and behaviour timelines for the Swift tests. Regenerate with `npm run fixtures`; a changed byte is a changed protocol |
+| `share/` | The headless sharer: TSL UMD 5.0 to the relay from a computer (below) |
 | `test/`, `tools/` | Tests and the fixture generator |
 
 A browser arriving over plain http is redirected to https by the Worker
@@ -68,6 +70,194 @@ itself, for zones that do not do so.
 
 The Cloudflare allowances are per account: a public relay shares them with
 every other Worker there, and a public relay can spend them.
+
+## Headless sharer
+
+`share/` publishes a TSL UMD 5.0 source through the relay, as Share in the
+iPhone app does, from a computer that stays in place: a server, a Raspberry
+Pi, a laptop. Viewers join with the iPhone app by scanning its code. Node.js
+22 or later, no dependency, no build. Observed on Linux; macOS and Windows
+not verified.
+
+```bash
+git clone https://github.com/FiLORUX/tsg-tally-relay && cd tsg-tally-relay
+node share/cli.js          # TSL on UDP and TCP port 8900, shared through tally.thast.live
+
+npx github:FiLORUX/tsg-tally-relay#<commit>     # without a clone; needs git
+```
+
+The first run makes a code and keeps it; later runs share the same code until
+it is replaced, as in the app. The join link and its QR code appear once the
+relay has accepted the share. For unattended use run a pinned commit
+(`git checkout <commit>`, or `#<commit>` with npx), not a moving branch: this
+repository is published by force-push. Debian 12 and Ubuntu 24.04
+ship Node.js 18, which the sharer refuses (`Node.js 22 or later required;
+found 18.19.0.`); Node.js 22 or later comes from nodejs.org or NodeSource.
+
+### Options
+
+| Option | Meaning |
+|---|---|
+| `--port N` | UDP and TCP port for TSL UMD 5.0; default 8900 |
+| `--bind ADDRESS` | Listen on this IPv4 address only; default every address |
+| `--from ADDRESS,...` | Take packets from these senders only. UDP does not authenticate a sender address: this keeps out mistakes, not an attacker |
+| `--lamp any\|left\|text\|right` | The TSL tally read; default any |
+| `--swap` | TSL green lights RED, TSL red lights GREEN; amber is YELLOW either way |
+| `--no-names` | Share no camera names |
+| `--relay HOST` | Relay host; default `tally.thast.live`. A kept code is bound to its host |
+| `--keep FILE` | Keep the code in FILE. Default: `$XDG_STATE_HOME/thast-tally-share/code.json` (else `~/.local/state/...`); on macOS `~/Library/Application Support/thast-tally-share/code.json` |
+| `--ephemeral` | Code in memory only: a new code at every start |
+| `--log` | Log form: one line per change, the code never shown. Also whenever output is not a terminal |
+| `--show` | Print the kept code's join link and QR code to a terminal, then exit. Never the publisher token |
+| `--new-code` | Replace the kept code, then exit; refused while a sharer uses the file. The old code is revoked when the sharer next reaches the relay |
+| `--resume` | Share again after the code was taken over or refused |
+
+Keys on a terminal: `N` new code, then `Y` (any other key, or 10 s, cancels);
+`C` the code again; `Ctrl-C` stop. Exit status: 0 stopped; 1 internal error;
+2 usage, keep file or lock; 3 source port; 4 code revoked or refused; 5 share
+taken over.
+
+### Status
+
+The last line is redrawn; events are printed above it with their UTC time.
+
+| Status | Meaning |
+|---|---|
+| `RELAY CONNECTING` | Connecting. Before the first acceptance the code is not shown |
+| `RELAY UNREACHABLE  <reason>  retry in n s` | No connection: an error code, HTTP status or close code. Retried after 0.5 s doubling to 10 s; back to 0.5 s only after a connection held 10 s |
+| `RELAY REFUSED CONNECTION  <reason>  retry in n s` | The relay's limits: HTTP 429, close 4429 or 4400. A third 4400 in a row ends the sharer, exit 1 |
+| `RELAY NO REPLY n s` | A ping unanswered for 2 s or more. At 5 s the socket is dropped and replaced |
+| `UPLINK BACKLOG n s` | A frame not handed to the operating system for 1 s or more |
+| `WAITING FOR SOURCE` | No packet since the start. At 10 s a line names the port and what to check |
+| `SHARING` | A packet within 3 s |
+| `SOURCE STALE` | No packet for 3 s or more; viewers show NO LINK |
+| `senders 2: a, b` | More than one address sending in the last 10 s; each sets the tally |
+| `refresh max n s` | Longest interval between confirmations of one display in the last minute, shown from 2 s |
+| `refused n` | Packets refused. The first of each kind from each sender is named in a line above; TSL 3.1 by name |
+| `outside 1-80: n` | Displays outside 1 to 80, not shared |
+| `viewers n` | As the relay reports them. `frames paused`: none reported and no challenge for 40 s, so nothing is sent; a viewer arriving is answered at once |
+| `inputs n, m stale` | Displays 1 to 80 heard since the start; stale: unconfirmed for 3 s or more |
+| `RED 3  GREEN 5,7  YELLOW 9` | Inputs lit, fresh ones only |
+| `packet age n s` | Since the last valid packet |
+| `no challenge for n s` | Viewers reported, none challenging for over 35 s |
+| `SHARE TAKEN OVER`, `CODE REVOKED`, `CODE REFUSED` | Final. The keep file records it; a restart refuses (exit 5 or 4) until `--resume` or `--new-code` |
+| `SOURCE FAILED  UDP port 8900: in use` | Exit 3, before the relay is contacted |
+
+A log line: `2026-12-04T19:02:14Z sharing viewers=4 frames=sent
+challenge_age_ms=12000 inputs=12 stale=0 packet_age_ms=212 refused=0
+outside=0 senders=192.0.2.20 refresh_max_ms=1003`. The log form holds no join
+link, lamp, camera name or secret; the first line holds the version and
+commit.
+
+### Sender and network
+
+- Every display must be repeated well inside 3 s. A sender that sends only on
+  change shows NO LINK 3 s after each change. Fresh means that the sender
+  repeated it, not that a switcher confirmed it.
+- A test datagram, display 1 RED, sent for 2 s:
+  `node -e "const s=require('node:dgram').createSocket('udp4');const t=setInterval(()=>s.send(Buffer.from('0a00000000000100d0000000','hex'),8900,'127.0.0.1'),200);setTimeout(()=>{clearInterval(t);s.close()},2000)"`
+- Inbound UDP and TCP 8900 from the sender: `sudo ufw allow from 192.168.1.0/24 to any port 8900`;
+  on macOS the application firewall asks whether `node` may accept incoming
+  connections. Outbound TCP 443 to the relay, direct: `HTTPS_PROXY` is not used.
+
+### As a service
+
+systemd, as a dynamic user with its own state folder:
+
+```ini
+[Unit]
+Description=Thåst Tally sharer
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/node /opt/tsg-tally-relay/share/cli.js --keep %S/thast-tally-share/code.json --log
+DynamicUser=yes
+StateDirectory=thast-tally-share
+Restart=on-failure
+RestartSec=2
+RestartPreventExitStatus=2 4 5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+The code on a terminal: `sudo node /opt/tsg-tally-relay/share/cli.js --keep /var/lib/thast-tally-share/code.json --show`.
+A new code: stop the service, `--new-code` with the same `--keep`, start it.
+Run as root, `--new-code` keeps the file's owner.
+
+launchd (a LaunchAgent; not verified on macOS):
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>se.thast.tally-share</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/node</string>
+    <string>/Users/operator/tsg-tally-relay/share/cli.js</string>
+    <string>--log</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ThrottleInterval</key><integer>60</integer>
+  <key>StandardOutPath</key><string>/Users/operator/Library/Logs/thast-tally-share.log</string>
+</dict>
+</plist>
+```
+
+launchd cannot exempt exit codes; after a final state each restart refuses
+on this machine from the keep file's record, without contacting the relay.
+
+### Safety on a general-purpose computer
+
+- A display's confirmation is the arrival of the packet naming it. Every
+  frame carries it unchanged, so a quiet source ages out at the viewers by
+  itself. Observed against the Worker in a local runtime: RED ended 2876 ms
+  after the last datagram.
+- Every age carries 50 ms more than measured. Linux disciplines the
+  monotonic clock (NTP daemons up to 500 ppm), beyond the 200 ppm a viewer
+  allows for. chrony slews faster unless limited: set `maxslewrate 500`.
+- A halt of the monotonic clock (suspend, a closed laptop lid) is found by
+  comparing it with the wall clock at every read, before anything is stamped
+  or sealed: the table is discarded and a new session begins. Not supported:
+  hosts whose two clocks halt together, such as a paused virtual machine or
+  WSL2 on a sleeping laptop (WSL2's default NAT also keeps LAN UDP out).
+  Never restore a running sharer from a snapshot, or clone one: the same
+  session would repeat its nonces.
+- An event loop stopped for more than 250 ms (SIGSTOP, swap): the table is
+  discarded and packets that waited are dropped until a read finds the queue
+  empty. A shorter stall is not detected; a packet it delays is stamped that
+  much late, as one delayed on the network is.
+- One sharer per code. A second on the same keep file or port stops on this
+  machine. A copy of the keep file elsewhere takes the share over; the older
+  sharer exits 5 and stays down.
+
+Residual risk: version 1 frames are authenticated by the room secret, not
+signed. Whoever holds the code and also controls the relay can forge a
+colour. The keep file holds the publisher token and the room secret (JSON,
+mode 0600) for the life of the code; a copy through a backup, Syncthing or
+scp can take the share over and publish. Replace the code when a copy may
+have travelled. Signing would not close this: its key would sit in the same
+file. TSL itself has no authentication: any host that reaches the port sets
+lamps and names; a line names any public address the sharer listens on.
+
+### Not included
+
+No ATEM source. No proxy, no IPv6 listener, no TLS exception (it refuses to
+start with `NODE_TLS_REJECT_UNAUTHORIZED=0`). Not verified: macOS, Windows,
+Node.js 22 and 24 (tested on 26.13), npx from GitHub (run from a local copy
+of this tree only), a phone scanning the terminal's code (decoded by an
+independent decoder only), the Linux console's rendering of the code (SGR
+38;5;16 and 48;5;231, U+2580), a real suspend.
+
+### Third-party code
+
+`share/vendor/qrcodegen.js` is QR Code generator 1.5.0 by Project Nayuki,
+MIT licence (in its header), unchanged; `test/share.qr.test.js` pins its
+SHA-256.
 
 ## Licence
 
