@@ -357,7 +357,57 @@ describe('every way the sharer ends', () => {
     assert.match(USAGE.replace(/\s+/g, ' '), /7 relay closed the share for malformed messages/);
     assert.match(readme, /7 relay closed the share for malformed messages/);
     assert.match(readme, /RestartPreventExitStatus=2 4 5 7/);
-    assert.match(readme, /A third 4400 in a row ends the sharer, exit 7/);
+    assert.match(readme, /A third 4400 in a row ends the sharer with `RELAY FAULT`, exit 7/);
+  });
+
+  test('the README names every line the sharer prints on its way out, every log event and its fields, and the rules of the status line', async () => {
+    const readme = (await readFile(new URL('../README.md', import.meta.url), 'utf8')).replace(/[ \t]*\n[ \t]*/g, ' ');
+    // The final lines, as main.js prints them.
+    for (const line of ['RELAY FAULT', 'STOPPED', 'KEEP FILE CHANGED  not written', 'INTERNAL ERROR', 'SHARE TAKEN OVER', 'CODE REVOKED', 'INVALID CODE', 'CODE MISMATCH', 'SOURCE FAILED']) {
+      assert.ok(readme.includes(`\`${line}`), `${line} is not in the status table`);
+    }
+    // Close 4400 has its own row and is not listed among the relay's limits.
+    assert.match(readme, /\| `RELAY REFUSED CONNECTION {2}close 4400 {2}retry in n s` \|/);
+    assert.doesNotMatch(readme, /relay's limits: HTTP 429, close 4429 or 4400/);
+    assert.match(readme, /A third 4400 in a row ends the sharer with `RELAY FAULT`, exit 7/);
+    assert.match(readme, /A final state is written once, by its final line/);
+    // The viewers part is true at the start: no challenge has ever come, so frames are paused.
+    assert.match(readme, /no viewer reported, and either no challenge for 40 s or none since the start/);
+    assert.doesNotMatch(readme, /none reported and no challenge for 40 s/);
+    // Refusals are named at 1, 10, 100, 1000 and every later power of ten.
+    assert.match(readme, /its 10th, 100th, 1000th and each later power of ten/);
+    // Every event name and field the log form can write is in a table row.
+    const raw = await readFile(new URL('../README.md', import.meta.url), 'utf8');
+    const rows = raw.split('\n').filter((row) => row.startsWith('| `'));
+    const row = (name) => rows.filter((r) => r.split('|')[1].includes(`\`${name}\``)).join(' ') || undefined;
+    const events = {
+      start: ['version', 'commit', 'node', 'port', 'addresses', 'from', 'lamp', 'swap', 'names', 'relay', 'keep', 'created'],
+      'code-kept': ['show'], 'new-code': [], sender: ['address', 'senders'], 'packet-refused': ['address', 'reason', 'count'],
+      'clock-behind': ['behind_ms', 'reference', 'settle_pad_ms'], stall: ['gap_ms'], drained: ['dropped'],
+      'old-code-revoked': ['created'], 'old-code-pending': ['detail'], 'no-packet': ['port'], 'public-address': ['address', 'port'],
+      'taken-over': ['detail', 'exit'], revoked: ['detail', 'exit'], 'code-refused': ['detail', 'exit'], fault: ['detail', 'exit'], 'source-failed': ['detail', 'exit'], stopped: ['by', 'signal', 'exit'],
+      internal: ['error', 'exit'], 'keep-changed': ['exit'],
+    };
+    for (const [name, fields] of Object.entries(events)) {
+      const found = row(name);
+      assert.ok(found, `event ${name} has no row`);
+      for (const field of fields) assert.ok(found.includes(field), `${name}: field ${field} is not in its row`);
+    }
+    for (const name of ['connecting', 'unreachable', 'refused', 'no-reply', 'backlog', 'waiting', 'stale', 'sharing']) assert.ok(row(name), `status event ${name} has no row`);
+    for (const field of ['inputs', 'stale', 'packet_age_ms', 'packets_refused', 'outside', 'senders', 'refresh_max_ms', 'viewers', 'frames', 'challenge_age_ms', 'retry_ms', 'no_reply_ms', 'backlog_ms', 'settle_pad_ms', 'settle_left_s']) {
+      assert.ok(readme.includes(`\`${field}`) || readme.includes(` ${field}`), `status field ${field} is not described`);
+    }
+  });
+
+  test('the event names the README lists are the ones the sharer writes', () => {
+    const written = new Set();
+    for (const event of [
+      { type: 'sender', address: 'a', senders: ['a'] }, { type: 'refused', address: 'a', reason: 'tsl31', count: 1 },
+      { type: 'halt', lostMs: 1 }, { type: 'stall', gapMs: 1 }, { type: 'drained', dropped: 1 }, { type: 'revoked', created: 'c' },
+      { type: 'revocation-pending', detail: 'd' }, { type: 'no-packet', port: 1 }, { type: 'public', address: 'a', port: 1 },
+      { type: 'code-kept' }, { type: 'new-code' },
+    ]) written.add(eventWords(event).event);
+    assert.deepEqual([...written].sort(), ['clock-behind', 'code-kept', 'drained', 'new-code', 'no-packet', 'old-code-pending', 'old-code-revoked', 'packet-refused', 'public-address', 'sender', 'stall'].sort());
   });
 
   const cases = [

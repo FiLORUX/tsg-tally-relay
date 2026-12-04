@@ -131,8 +131,11 @@ for malformed messages.
 The keep file's lock, `FILE.lock`, records the process id, the boot
 (`/proc/sys/kernel/random/boot_id`) and the process's start time. A lock
 left by a power cut or a kill is taken over at the next start, even when
-its process id now belongs to another process; without `/proc` (macOS,
-Windows) the process id alone decides.
+its process id now belongs to another process. A lock of the earlier form,
+the process id alone, is taken over when the process now holding that id
+started more than 2 s after the lock was written. The lock is written whole
+and then linked into place, so two sharers started together never both hold
+it. Without `/proc` (macOS, Windows) the process id alone decides.
 
 ### Status
 
@@ -152,7 +155,8 @@ or its short form, and the count fit.
 |---|---|
 | `RELAY CONNECTING` | Connecting. Before the first acceptance the code is not shown |
 | `RELAY UNREACHABLE  <reason>  retry in n s` | No connection: an error code, HTTP status or close code. Retried after 0.5 s doubling to 10 s; back to 0.5 s only after a connection held 10 s |
-| `RELAY REFUSED CONNECTION  <reason>  retry in n s` | The relay's limits: HTTP 429, close 4429 or 4400. A third 4400 in a row ends the sharer, exit 7 |
+| `RELAY REFUSED CONNECTION  <reason>  retry in n s` | The relay's limits: HTTP 429 or close 4429 |
+| `RELAY REFUSED CONNECTION  close 4400  retry in n s` | The relay closed the share for a malformed message; a fault, not a limit. A third 4400 in a row ends the sharer with `RELAY FAULT`, exit 7; a connection held 10 s between two of them restarts the count |
 | `RELAY NO REPLY n s` | A ping unanswered for 2 s or more. At 5 s the socket is dropped and replaced |
 | `UPLINK BACKLOG n s` | A frame not handed to the operating system for 1 s or more |
 | `WAITING FOR SOURCE` | No packet since the start, or since a halt or stall discarded the table. With no packet accepted 10 s after the start, a line names the port; sender address, port and host firewall are covered under Sender and network |
@@ -161,24 +165,65 @@ or its short form, and the count fit.
 | `events held n` | For 30 s after the QR code is drawn, event lines are held so that none scrolls a row of the code away; they are printed after, in order |
 | `senders 2: a, b` | More than one address sending in the last 10 s; each sets the tally |
 | `refresh max n s` | Longest interval between confirmations of one display in the last minute, shown from 2 s |
-| `refused n` | Packets refused. The first of each kind from each sender is named in a line above; TSL 3.1 by name |
+| `refused n` | Packets refused. A line above names the first of each kind from each sender and again its 10th, 100th, 1000th and each later power of ten, as `(n so far)`; TSL 3.1 by name |
 | `outside 1-80: n` | Displays outside 1 to 80, not shared |
-| `viewers n` | As the relay reports them. `frames paused`: none reported and no challenge for 40 s, so nothing is sent; a viewer arriving is answered at once |
+| `viewers n` | As the relay reports them. `frames paused`: no viewer reported, and either no challenge for 40 s or none since the start, so nothing is sent; it shows from the first report of 0 viewers; a viewer arriving is answered at once |
 | `inputs n, m stale` | Displays 1 to 80 heard since the start; stale: unconfirmed for 3 s or more |
 | `RED 3  GREEN 5,7  YELLOW 9` | Inputs lit, fresh ones only |
-| `packet age n s` | Since the last valid packet |
+| `packet age n s` | Since the last valid packet, with the pad the published table carries |
+| `ages +n s, m s left` | For 240 s after a clock halt every published age carries a settling pad of 1.0 to 2.0 s; the colours, stale count and packet age above include it |
 | `no challenge for n s` | Viewers reported, none challenging for over 35 s |
 | `SHARE TAKEN OVER`, `CODE REVOKED`, `INVALID CODE` (HTTP 400, 401), `CODE MISMATCH` (HTTP 403, close 4403) | Final, in the app's words. The keep file records it; a restart refuses (exit 5 or 4) until `--resume` or `--new-code` |
 | `SOURCE FAILED  UDP port 8900: in use` | Exit 3, before the relay is contacted |
+| `RELAY FAULT  relay closed the share 3 times for a malformed message (4400)` | Final, exit 7; see close 4400 above |
+| `STOPPED` | Ctrl-C, SIGINT, SIGTERM or SIGHUP; exit 0 |
+| `KEEP FILE CHANGED  not written` | The keep file was removed or now holds another code, so this sharer wrote nothing to it; exit 2 |
+| `INTERNAL ERROR  <code>` | An error the sharer does not classify, with its code or name; exit 1 |
 
-A log line: `2026-12-04T19:02:14Z sharing viewers=4 frames=sent
-challenge_age_ms=12000 inputs=12 stale=0 packet_age_ms=212 packets_refused=0
-outside=0 senders=192.0.2.20 refresh_max_ms=1003`. The log form holds no join
-link, lamp, camera name or secret; the first line holds the version, the
-commit, the keep file and the code's created date, and on the first start of
-a new code a `code-kept` line says that `--show` prints the join link on a
-terminal. During a relay outage each failed attempt writes one line, and the
-same failure again once a minute.
+A final state is written once, by its final line; until that line is
+written the status line is empty, and the log form writes nothing for it.
+
+A log line is `time event key=value ...`: the UTC time to the second, an event
+name from the table below, and its fields; a value holding a space or a quote is
+written as a JSON string. Example: `2026-12-04T19:02:14Z sharing viewers=4
+frames=sent challenge_age_ms=12000 inputs=12 stale=0 packet_age_ms=212
+packets_refused=0 outside=0 senders=192.0.2.20 refresh_max_ms=1003`. The log
+form holds no join link, lamp, camera name or secret. A status event is written
+when its name, viewers, frames, inputs, senders or detail change, and at least
+once a minute. During a relay outage each failed attempt writes one line, and
+the same failure again once a minute. Scripts may match event names and field
+names; both are part of the interface.
+
+| Event | Fields | Written |
+|---|---|---|
+| `start` | `version commit node port addresses from lamp swap names relay keep created` | Once, first |
+| `code-kept` | `show` | First start of a new code |
+| `new-code` | none | A new code made while running |
+| `connecting`, `unreachable`, `refused`, `no-reply`, `backlog`, `waiting`, `stale`, `sharing` | Status fields below | The states of the status table above, in the same order |
+| `sender` | `address senders` | An address sends after 10 s without sending, or for the first time |
+| `packet-refused` | `address reason count` | A refused packet: the first of each reason from each sender, then at 10, 100, 1000 and each later power of ten. `reason` is `tsl31 short count version cut overrun utf16 sender` |
+| `clock-behind` | `behind_ms reference settle_pad_ms` | The monotonic clock fell behind `reference`, `boot` or `wall`, by more than 100 ms: table discarded, TCP connections closed, new session |
+| `stall` | `gap_ms` | The event loop stopped for more than 250 ms: table discarded, TCP connections closed, packets dropped |
+| `drained` | `dropped` | The receive queue was found empty after a stall or a halt |
+| `old-code-revoked` | `created` | The relay accepted the revocation of a replaced code |
+| `old-code-pending` | `detail` | A revocation not yet accepted, with the reason |
+| `no-packet` | `port` | No packet accepted 10 s after the start |
+| `public-address` | `address port` | The sharer listens on a public address |
+| `taken-over`, `revoked`, `code-refused` | `detail exit` | Final: close 4409; HTTP 410 or close 4410; HTTP 400, 401, 403 or close 4403. Exit 5, 4, 4 |
+| `fault` | `detail exit` | Final: `close 4400`, exit 7 |
+| `source-failed` | `detail exit` | Final: the TSL port could not be opened, exit 3 |
+| `stopped` | `by` or `signal`, `exit` | Final: `by=key` for Ctrl-C, else `signal=SIGINT`, `SIGTERM` or `SIGHUP`; exit 0 |
+| `internal` | `error exit` | Final, exit 1 |
+| `keep-changed` | `exit` | Final, exit 2 |
+
+Status fields: `inputs stale packet_age_ms packets_refused outside senders
+refresh_max_ms` on every status event, and `viewers frames challenge_age_ms` in
+addition once the relay has accepted the share (`frames` is `sent` or `paused`;
+a value that does not exist is `-`). A status event adds `detail` and
+`retry_ms` (`unreachable`, `refused`), `no_reply_ms` or `backlog_ms`, and,
+for 240 s after a clock halt, `settle_pad_ms` and `settle_left_s`. Ages
+(`stale`, `packet_age_ms`, the colours listed) include the pad the published
+table carries: 50 ms, and the settling pad after a halt.
 
 ### Sender and network
 
