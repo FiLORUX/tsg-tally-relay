@@ -149,7 +149,7 @@ list is shortened at a comma, `+n` counting the inputs left out
 | `RELAY REFUSED CONNECTION  <reason>  retry in n s` | The relay's limits: HTTP 429, close 4429 or 4400. A third 4400 in a row ends the sharer, exit 7 |
 | `RELAY NO REPLY n s` | A ping unanswered for 2 s or more. At 5 s the socket is dropped and replaced |
 | `UPLINK BACKLOG n s` | A frame not handed to the operating system for 1 s or more |
-| `WAITING FOR SOURCE` | No packet since the start, or since a halt or stall discarded the table. With no packet accepted 10 s after the start, a line names the port and what to check |
+| `WAITING FOR SOURCE` | No packet since the start, or since a halt or stall discarded the table. With no packet accepted 10 s after the start, a line names the port; sender address, port and host firewall are covered under Sender and network |
 | `SHARING` | A packet within 3 s, and at least one input confirmed within 3 s |
 | `SOURCE STALE` | No packet for 3 s or more, or no input confirmed within 3 s (packets that name no display 1 to 80 confirm none); viewers show NO LINK |
 | `events held n` | For 30 s after the QR code is drawn, event lines are held so that none scrolls a row of the code away; they are printed after, in order |

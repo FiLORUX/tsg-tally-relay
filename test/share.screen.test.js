@@ -132,6 +132,23 @@ describe('the status line', () => {
     for (const text of [USAGE, readme]) assert.doesNotMatch(text.replace(/\s+/g, ' '), /with the iPhone app|scanning the code with/);
   });
 
+  test('an event line states one condition and gives no instruction', () => {
+    assert.equal(eventWords({ type: 'no-packet', port: 8900 }).text, 'no packet on UDP or TCP 8900 for 10 s');
+    assert.equal(eventWords({ type: 'public', address: '203.0.113.5', port: 8900 }).text,
+      'port 8900 open on 203.0.113.5, a public address; any host reaching it can set the tally');
+    const events = [
+      { type: 'sender', address: '192.0.2.20', senders: ['192.0.2.20'] }, { type: 'halt', lostMs: 3_600_200, reference: 'boot', settlePadMs: 1361 },
+      { type: 'stall', gapMs: 2010 }, { type: 'drained', dropped: 3 }, { type: 'revoked', created: '2026-12-03T10:00:00Z' },
+      { type: 'revocation-pending', detail: 'ECONNREFUSED' }, { type: 'no-packet', port: 8900 }, { type: 'public', address: '203.0.113.5', port: 8900 },
+      { type: 'new-code' }, ...Object.keys(REFUSALS).map((reason) => ({ type: 'refused', address: '192.0.2.40', reason, count: 1 })),
+    ];
+    for (const event of events) {
+      const { text } = eventWords(event);
+      // An imperative opens a clause: at the start, or after a semicolon or a colon.
+      assert.doesNotMatch(text, /(^|[;:]\s*)(check|use|scan|retry|restart|allow|open|set|add|remove|run|press|stop)\b/i, text);
+    }
+  });
+
   test('no word for a bus: tally is RED, GREEN and YELLOW', () => {
     const events = [
       { type: 'sender', address: '192.0.2.20', senders: ['192.0.2.20', '192.0.2.31'] },

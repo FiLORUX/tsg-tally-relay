@@ -214,13 +214,13 @@ export function eventWords(event) {
       return { text: `old code revocation pending: ${event.detail}`, event: 'old-code-pending', fields: { detail: event.detail } };
     case 'no-packet':
       return {
-        text: `no packet on UDP or TCP ${event.port} in 10 s; check sender address, port and host firewall`,
+        text: `no packet on UDP or TCP ${event.port} for 10 s`,
         event: 'no-packet',
         fields: { port: event.port },
       };
     case 'public':
       return {
-        text: `port ${event.port} open on ${event.address}, a public address: any host that reaches it can set the tally; use --bind or --from`,
+        text: `port ${event.port} open on ${event.address}, a public address; any host reaching it can set the tally`,
         event: 'public-address',
         fields: { address: event.address, port: event.port },
       };
