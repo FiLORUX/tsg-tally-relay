@@ -41,6 +41,17 @@ describe('the status line', () => {
     assert.equal(words(model({ prompt: 'new-code' })), `NEW CODE?  ${WORDS.confirm}  ${WORDS.newCode}`);
   });
 
+  test('while ages carry a settling pad: by how much and for how long, and gone after its period', () => {
+    const settling = model({ source: { ...live, padMs: 1051, settleLeftMs: 212_000 } });
+    assert.match(words(settling), /  ages \+1\.1 s, 212 s left$/);
+    assert.equal(describeStatus(settling).log.fields.settle_pad_ms, 1051);
+    assert.equal(describeStatus(settling).log.fields.settle_left_s, 212);
+    for (const source of [{ ...live, padMs: 50, settleLeftMs: 0 }, { ...live, padMs: 1051, settleLeftMs: 0 }, live]) {
+      assert.ok(!words(model({ source })).includes('ages +'));
+      assert.equal(describeStatus(model({ source })).log.fields.settle_pad_ms, undefined);
+    }
+  });
+
   test('the new-code prompt keeps its key at every width from 21 columns', () => {
     const parts = describeStatus(model({ prompt: 'new-code' })).parts;
     assert.equal(line(parts), 'NEW CODE?  Y confirms  old code revoked, its viewers disconnected');

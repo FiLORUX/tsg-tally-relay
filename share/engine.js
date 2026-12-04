@@ -326,6 +326,26 @@ export class Engine {
     return this.#agePadMs + settle.padMs;
   }
 
+  /**
+   * The pad the table carries at `now`, read without starting or ending the
+   * settling period (#padAt stays its only writer). The screen judges
+   * freshness with it: without it, the sharer reports a lamp lit for up to
+   * the pad longer than the viewers show it.
+   */
+  padAt(now) {
+    const settle = this.#settle;
+    if (!settle) return this.#agePadMs;
+    if (settle.until !== null && now >= settle.until) return this.#agePadMs;
+    return this.#agePadMs + settle.padMs;
+  }
+
+  /** What is left of the settling period at `now`, in milliseconds; 0 outside it. */
+  settleLeftMs(now) {
+    const settle = this.#settle;
+    if (!settle) return 0;
+    return settle.until === null ? this.#settleMs : Math.max(0, settle.until - now);
+  }
+
   async #send(socket, publisher, table, shown, decidedAt) {
     const generation = this.#generation;
     this.#challengedAt = null;

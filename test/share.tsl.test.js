@@ -289,3 +289,17 @@ describe('the table stays bounded under a hostile sender', () => {
     assert.equal(table.names.get(1), '\u00fc'.repeat(16));
   });
 });
+
+describe('the source reports ages as the viewers compute them', () => {
+  test('a confirmation 2.1 s old is stale under a 1.05 s pad, and not listed under RED', () => {
+    const source = new TslSource({ mapping: new Mapping() });
+    const bytes = join(hex('00 00 00 00 00 00'), hex('01 00 01 00 00 00'));
+    new DataView(bytes.buffer).setUint16(0, bytes.length - 2, true);
+    assert.equal(source.packet(bytes, '192.0.2.20', 0).accepted, true);
+    assert.deepEqual(source.stats(2100, 0).red, [1]);
+    assert.equal(source.stats(2100, 0).stale, 0);
+    assert.deepEqual(source.stats(2100, 1050).red, []);
+    assert.equal(source.stats(2100, 1050).stale, 1);
+    assert.equal(source.stats(2100, 1050).packetAgeMs, 3150);
+  });
+});

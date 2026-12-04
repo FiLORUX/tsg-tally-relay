@@ -278,6 +278,7 @@ async function run({ options, keepPath, env, stdout, stderr, stdin, platform, en
   const refresh = () => {
     if (finishing) return;
     const now = clock.now();
+    const padMs = engine.padAt(now);
     const model = {
       relay: link.status,
       shown,
@@ -285,7 +286,8 @@ async function run({ options, keepPath, env, stdout, stderr, stdin, platform, en
       viewers: engine.viewers,
       paused: engine.viewers !== null && engine.silent(now),
       challengeAgeMs: engine.lastChallengeAt === null ? null : now - engine.lastChallengeAt,
-      source: { heard: source.heardAt !== null, ...source.stats(now) },
+      // Ages as the viewers compute them: with the pad the table carries.
+      source: { heard: source.heardAt !== null, ...source.stats(now, padMs), padMs, settleLeftMs: engine.settleLeftMs(now) },
     };
     // Keyed on packets accepted since the start: a halt or a stall discards
     // the table, which leaves it unheard while packets go on arriving.

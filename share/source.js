@@ -116,10 +116,15 @@ export class TslSource {
     return [...this.#senders].filter(([, at]) => now - at <= SENDER_WINDOW_MS).map(([address]) => address).sort(byAddress);
   }
 
-  /** What the screen and the log report at `now`. Colours are listed for fresh inputs only. */
-  stats(now) {
+  /**
+   * What the screen and the log report at `now`. Colours are listed for
+   * fresh inputs only. `padMs` is the pad the engine adds to every age it
+   * publishes: ages here carry it too, so an input is reported fresh exactly
+   * while the viewers show it.
+   */
+  stats(now, padMs = 0) {
     const inputs = this.inputs();
-    const fresh = inputs.filter((e) => now - e.confirmedAt < FRESHNESS_MS);
+    const fresh = inputs.filter((e) => now - e.confirmedAt + padMs < FRESHNESS_MS);
     const lit = (bit) => fresh.filter((e) => e.lamps & bit).map((e) => e.input);
     this.#intervals = this.#intervals.filter((i) => now - i.at <= REFRESH_WINDOW_MS);
     return {
@@ -128,7 +133,7 @@ export class TslSource {
       red: lit(LAMP_RED),
       green: lit(LAMP_GREEN),
       yellow: lit(LAMP_YELLOW),
-      packetAgeMs: this.#table.heardAt === null ? null : now - this.#table.heardAt,
+      packetAgeMs: this.#table.heardAt === null ? null : now - this.#table.heardAt + padMs,
       refused: this.#refused,
       outside: this.#outside.size,
       senders: this.senders(now),

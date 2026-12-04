@@ -6,6 +6,7 @@
 // either form names a camera, and the log form never holds the join link,
 // a lamp or a secret. Every string is here, for the tests.
 
+import { AGE_PAD_MS } from './engine.js';
 import { REFUSALS } from './tsl.js';
 
 export const WORDS = Object.freeze({
@@ -117,6 +118,13 @@ export function describe(model) {
     }
     tail.push({ text: `packet age ${seconds(source.packetAgeMs)}` });
   }
+  // After a clock halt every published age is padded for SETTLE_MS: the
+  // line says by how much and for how long, since it explains a lamp
+  // reported stale sooner than its packets alone would make it.
+  const settling = (source.settleLeftMs ?? 0) > 0 && (source.padMs ?? 0) > AGE_PAD_MS;
+  if (settling) {
+    tail.push({ text: `ages +${seconds(source.padMs)}, ${Math.ceil(source.settleLeftMs / 1000)} s left` });
+  }
   // An anchored viewer challenges every 30 s: longer silence while viewers are reported is shown.
   if (relay.state === 'accepted' && (model.viewers ?? 0) > 0 && model.challengeAgeMs !== null && model.challengeAgeMs > STALE_CHALLENGE_MS) {
     tail.push({ text: `no challenge for ${seconds(model.challengeAgeMs)}` });
@@ -130,6 +138,10 @@ export function describe(model) {
     senders: source.senders.length ? source.senders.join(',') : '-',
     refresh_max_ms: source.refreshMaxMs === null ? '-' : Math.round(source.refreshMaxMs),
   });
+  if (settling) {
+    fields.settle_pad_ms = Math.round(source.padMs);
+    fields.settle_left_s = Math.ceil(source.settleLeftMs / 1000);
+  }
   // The state and its own detail: nothing is placed between them.
   for (const part of head) part.head = true;
   return { state, parts: [...head, ...warnings, ...viewers, ...tail], log: { event, fields } };

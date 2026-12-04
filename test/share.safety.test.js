@@ -623,6 +623,8 @@ describe('the sharer on a host whose clocks halt, stall or slew', () => {
     const late = ages.filter((a) => a.t > 50_000);
     assert.ok(early.length && early.every((a) => a.age >= 1003 + AGE_PAD_MS), `ages after the wake ${early.map((a) => a.age).join(', ')}`);
     assert.ok(late.length && late.every((a) => a.age < 600), `ages after the settling period ${late.map((a) => a.age).join(', ')}`);
+    assert.equal(w.engine.padAt(w.clock.now()), AGE_PAD_MS);
+    assert.equal(w.engine.settleLeftMs(w.clock.now()), 0);
   });
 
   /** `from`: the sender's phase against the 50 ms tick; 20 puts each packet 10 ms after a tick. */
@@ -831,7 +833,7 @@ describe('the status word follows what the viewers show', () => {
     const now = w.clock.now();
     return describeStatus({
       relay: { state: 'accepted' }, shown: true, prompt: null, viewers: 1, paused: false, challengeAgeMs: 0,
-      source: { heard: w.source.heardAt !== null, ...w.source.stats(now) },
+      source: { heard: w.source.heardAt !== null, ...w.source.stats(now, w.engine.padAt(now)) },
     });
   }
 
@@ -855,7 +857,8 @@ describe('the status word follows what the viewers show', () => {
       const described = status(w);
       assert.equal(described.state, 'SOURCE STALE');
       assert.equal(described.log.event, 'stale');
-      assert.match(line(described.parts), /packet age 0\.[0-2] s/);
+      // The age the viewers compute: the packet's own, and the 50 ms standing pad.
+      assert.match(line(described.parts), /packet age 0\.[0-3] s/);
     });
   }
 
@@ -866,5 +869,56 @@ describe('the status word follows what the viewers show', () => {
     const two = repeating(w, { input: 2, to: 1000 });
     await w.run(5000, { inputs: [1, 2], each: () => { one(); two(); } });
     assert.equal(status(w).state, 'SHARING');
+  });
+
+  test('after a halt, while ages carry the settling pad, an input leaves the RED list when the viewer goes grey', async () => {
+    const w = new World();
+    await w.start();
+    const before = repeating(w, { to: 10_000 });
+    await w.run(10_000, { each: before });
+    await w.halt(5000);
+    w.viewer.publisherPresence(false);
+    w.viewer.publisherPresence(true);
+    const after = w.t;
+    const sparse = repeating(w, { from: after, every: 2500 });
+    let padded = 0;
+    let unpadded = 0;
+    let lit = 0;
+    let grey = 0;
+    let sends = w.truth.length;
+    let litSinceSend = false;
+    await w.run(after + 20_000, {
+      each: () => {
+        sparse();
+        if (w.truth.length !== sends) {
+          sends = w.truth.length;
+          litSinceSend = false;
+        }
+        const now = w.clock.now();
+        const shows = w.shows(1).kind === 'lit';
+        litSinceSend ||= shows;
+        // The end of each lit period. Its start is not compared: a repeat of
+        // the same lamps is not a change, so the viewer is told at the next
+        // one-second heartbeat, as by the app.
+        if (!litSinceSend) return;
+        if (shows) lit += 1;
+        else grey += 1;
+        if (!shows && w.source.stats(now, w.engine.padAt(now)).red.includes(1)) padded += 1;
+        if (!shows && w.source.stats(now).red.includes(1)) unpadded += 1;
+      },
+    });
+    assert.ok(w.events.some((e) => e.type === 'halt' && e.settlePadMs >= 1000));
+    assert.ok(lit > 0 && grey > 0, `lit ${lit}, grey ${grey}`);
+    // Eight lit periods. The reference viewer's delay bound ends each up to about 100 ms early.
+    assert.ok(padded <= 8 * 12, `listed under RED while grey for ${padded} steps of 10 ms`);
+    assert.ok(unpadded >= 5 * padded && unpadded >= 300, `without the pad, listed under RED while grey for only ${unpadded} steps: the test has no teeth`);
+    const now = w.clock.now();
+    assert.ok(w.engine.settleLeftMs(now) > 200_000);
+    const described = describeStatus({
+      relay: { state: 'accepted' }, shown: true, prompt: null, viewers: 1, paused: false, challengeAgeMs: 0,
+      source: { heard: true, ...w.source.stats(now, w.engine.padAt(now)), padMs: w.engine.padAt(now), settleLeftMs: w.engine.settleLeftMs(now) },
+    });
+    assert.match(line(described.parts), /ages \+1\.\d s, 2\d\d s left/);
+    assert.ok(described.log.fields.settle_pad_ms >= 1000);
   });
 });
