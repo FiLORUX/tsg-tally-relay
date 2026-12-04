@@ -150,6 +150,7 @@ list is shortened at a comma, `+n` counting the inputs left out
 | `WAITING FOR SOURCE` | No packet since the start. At 10 s a line names the port and what to check |
 | `SHARING` | A packet within 3 s |
 | `SOURCE STALE` | No packet for 3 s or more; viewers show NO LINK |
+| `events held n` | For 30 s after the QR code is drawn, event lines are held so that none scrolls a row of the code away; they are printed after, in order |
 | `senders 2: a, b` | More than one address sending in the last 10 s; each sets the tally |
 | `refresh max n s` | Longest interval between confirmations of one display in the last minute, shown from 2 s |
 | `refused n` | Packets refused. The first of each kind from each sender is named in a line above; TSL 3.1 by name |

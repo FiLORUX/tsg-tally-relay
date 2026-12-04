@@ -44,13 +44,16 @@ export function cleanup() {
   }
 }
 
-/** The join link and its QR code, for a terminal of `columns` by `rows`. */
+/** How long event lines are held after the code is drawn, so none scrolls it before a phone scans it. */
+export const CODE_HOLD_MS = 30_000;
+
+/** The join link and its QR code, for a terminal of `columns` by `rows`: `{lines, qr}`, `qr` true when drawn. */
 export function joinBlock(link, columns, rows) {
   const out = [`Join link  ${link}`, `           ${WORDS.privacy}`];
   const qr = draw(link, { columns, rows });
   if (qr) out.push(...qr.lines);
   else out.push(`           QR code needs 45 columns and 24 rows; this terminal has ${columns} by ${rows}.`);
-  return out;
+  return { lines: out, qr: Boolean(qr) };
 }
 
 function stoppedRefusal(path, stopped) {
@@ -110,7 +113,7 @@ async function show({ keepPath, stdout, platform, fail }) {
   const keep = await readKeep(keepPath, { platform });
   if (!keep) return fail(`${keepPath}: no code kept.`, EXIT.usage);
   const { link } = await derive(keep.code);
-  const lines = joinBlock(link, stdout.columns || 80, (stdout.rows || 24) + 1);
+  const { lines } = joinBlock(link, stdout.columns || 80, (stdout.rows || 24) + 1);
   lines.push(`Code       ${keepPath}, created ${keep.code.created.slice(0, 10)}`);
   if (keep.stopped) lines.push(`Stopped    ${STOP_TEXT[keep.stopped.state]} at ${keep.stopped.at}`);
   stdout.write(`${lines.join('\n')}\n`);
@@ -191,7 +194,8 @@ async function run({ options, keepPath, env, stdout, stderr, stdin, platform, en
     names: options.names,
   });
   let onEngineEvent = () => {};
-  const engine = new Engine({ clock, source, random: (n) => new Uint8Array(randomBytes(n)), onEvent: (event) => onEngineEvent(event), ...tuning });
+  const { codeHoldMs = CODE_HOLD_MS, ...engineTuning } = tuning;
+  const engine = new Engine({ clock, source, random: (n) => new Uint8Array(randomBytes(n)), onEvent: (event) => onEngineEvent(event), ...engineTuning });
   let finish = () => {};
   let listeners;
   try {
@@ -248,7 +252,10 @@ async function run({ options, keepPath, env, stdout, stderr, stdin, platform, en
   let promptTimer = null;
   let finishing = null;
   const showCode = () => {
-    if (form === 'terminal') screen.print(joinBlock(derived.link, screen.columns, screen.rows));
+    if (form !== 'terminal') return;
+    const block = joinBlock(derived.link, screen.columns, screen.rows);
+    screen.print(block.lines);
+    if (block.qr) screen.hold(codeHoldMs);
   };
   const startedAt = clock.now();
   let hinted = false;

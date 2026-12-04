@@ -18,7 +18,7 @@ import { toBase64Url } from '../protocol/bytes.js';
 import { USAGE } from '../share/args.js';
 import { derive, readKeep } from '../share/code.js';
 import { main } from '../share/main.js';
-import { describe as describeStatus, eventWords, line, logLine, WORDS } from '../share/screen.js';
+import { describe as describeStatus, eventWords, line, logLine, TerminalScreen, WORDS } from '../share/screen.js';
 import { REFUSALS } from '../share/tsl.js';
 
 const quiet = { heard: false, inputs: 0, stale: 0, red: [], green: [], yellow: [], packetAgeMs: null, refused: 0, outside: 0, senders: [], refreshMaxMs: null };
@@ -254,4 +254,62 @@ describe('every way the sharer ends', () => {
       });
     }
   }
+});
+
+describe('the join code on a terminal', () => {
+  /** A TTY stand-in that keeps what was written. */
+  const tty = () => Object.assign(new PassThrough(), { isTTY: true, columns: 80, rows: 24, text: '' });
+
+  test('event lines are held while the code is on screen, counted on the status line, and printed in order after', () => {
+    const out = tty();
+    out.on('data', (d) => (out.text += d));
+    const screen = new TerminalScreen(out, { colour: false });
+    screen.status([{ text: 'SHARING' }, { text: 'viewers 1' }]);
+    screen.hold(60_000);
+    const at = new Date('2026-12-04T19:02:14Z');
+    screen.event({ text: 'sender 192.0.2.20' }, at);
+    screen.event({ text: 'refused from 192.0.2.40: not TSL' }, at);
+    assert.ok(!out.text.includes('sender 192.0.2.20'), 'an event line was printed under the code');
+    assert.match(out.text, /SHARING {2}events held 2 {2}viewers 1$/);
+    screen.release();
+    const after = out.text.indexOf('19:02:14Z  sender 192.0.2.20');
+    assert.ok(after > 0 && after < out.text.indexOf('19:02:14Z  refused from'), 'held lines in order');
+    // Ending releases what is held, so no line is lost.
+    screen.hold(60_000);
+    screen.event({ text: 'event loop stopped 0.3 s' }, at);
+    screen.end([{ text: 'STOPPED' }]);
+    assert.ok(out.text.includes('event loop stopped 0.3 s'));
+  });
+
+  test('a whole run at 80 by 24: no event line scrolls the code until the hold ends', async () => {
+    const relayPort = await relay({});
+    const keep = join(folder, `code-hold-${Math.random().toString(16).slice(2)}.json`);
+    const port = await freePort();
+    const out = tty();
+    out.on('data', (d) => (out.text += d));
+    const control = {};
+    const running = main({
+      argv: ['--keep', keep, '--bind', '127.0.0.1', '--port', String(port)],
+      env: {}, stdout: out, stderr: new PassThrough(), stdin: null, signals: false, control,
+      endpoint: { host: '127.0.0.1', port: relayPort }, tuning: { codeHoldMs: 500 },
+    });
+    const until = async (test) => {
+      for (let i = 0; i < 400 && !test(); i += 1) await new Promise((r) => setTimeout(r, 5));
+    };
+    const udp = createSocket('udp4');
+    try {
+      await until(() => out.text.includes('\u2580'));
+      const shownAt = out.text.length;
+      udp.send(labelled('CAM'), port, '127.0.0.1');
+      await until(() => /events held 1|sender 127/.test(out.text.slice(shownAt)));
+      assert.ok(!out.text.slice(shownAt).includes('sender 127.0.0.1'), 'the sender line scrolled the code');
+      assert.match(out.text.slice(shownAt), /events held 1/);
+      await until(() => out.text.slice(shownAt).includes('sender 127.0.0.1'));
+      assert.ok(out.text.slice(shownAt).includes('sender 127.0.0.1'), 'the held line was never printed');
+    } finally {
+      control.stop?.();
+      await running;
+      udp.close();
+    }
+  });
 });

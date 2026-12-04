@@ -229,11 +229,18 @@ export function eventWords(event) {
   }
 }
 
-/** The terminal form. `out` is a TTY stream. */
+/**
+ * The terminal form. `out` is a TTY stream. While a join code is on screen
+ * (`hold`), event lines are held and counted on the status line: the code
+ * can fill the window, and each line printed under it would scroll away a
+ * row of it, its quiet zone first and then its finder patterns.
+ */
 export class TerminalScreen {
   #out;
   #colour;
   #status = [];
+  #held = [];
+  #holdTimer = null;
 
   constructor(out, { colour }) {
     this.#out = out;
@@ -255,7 +262,28 @@ export class TerminalScreen {
   }
 
   event(words, date) {
-    this.print([`${clockTime(date)}  ${words.text}`]);
+    const text = `${clockTime(date)}  ${words.text}`;
+    if (this.#holdTimer === null) {
+      this.print([text]);
+      return;
+    }
+    this.#held.push(text);
+    this.#draw();
+  }
+
+  /** Holds event lines for `ms`; a second call starts the period again. */
+  hold(ms) {
+    if (this.#holdTimer !== null) clearTimeout(this.#holdTimer);
+    this.#holdTimer = setTimeout(() => this.release(), ms);
+    this.#holdTimer.unref?.();
+  }
+
+  /** Prints the lines held, in order, and holds no more. */
+  release() {
+    if (this.#holdTimer !== null) clearTimeout(this.#holdTimer);
+    this.#holdTimer = null;
+    const held = this.#held.splice(0);
+    if (held.length) this.print(held);
   }
 
   status(parts) {
@@ -264,12 +292,14 @@ export class TerminalScreen {
   }
 
   #draw() {
+    const parts = this.#held.length ? [this.#status[0], { text: `events held ${this.#held.length}` }, ...this.#status.slice(1)].filter(Boolean) : this.#status;
     // One column short of the width: a full line wraps on some terminals.
-    this.#out.write(`\r\x1b[2K${line(this.#status, { width: this.columns - 1, colour: this.#colour })}`);
+    this.#out.write(`\r\x1b[2K${line(parts, { width: this.columns - 1, colour: this.#colour })}`);
   }
 
-  /** The last status line, kept on screen. */
+  /** The last status line, kept on screen, after any line held. */
   end(parts) {
+    this.release();
     this.#status = parts;
     this.#draw();
     this.#out.write('\n');
