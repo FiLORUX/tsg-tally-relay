@@ -51,7 +51,10 @@ function logTime(date) {
 export function describe(model) {
   const { relay, source } = model;
   if (model.prompt === 'new-code') {
-    return { state: 'NEW CODE?', parts: [{ text: 'NEW CODE?' }, { text: WORDS.confirm }, { text: WORDS.newCode }], log: null };
+    // All three parts are head: the count of events held follows the whole
+    // prompt, so the width cuts the count and never the consequence.
+    const parts = [{ text: 'NEW CODE?' }, { text: WORDS.confirm }, { text: WORDS.newCode }].map((part) => ({ ...part, head: true }));
+    return { state: 'NEW CODE?', parts, log: null };
   }
   // The order is the order of importance: the line is cut at the width.
   const head = [];

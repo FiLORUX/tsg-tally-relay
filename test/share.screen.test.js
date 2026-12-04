@@ -378,6 +378,17 @@ describe('the join code on a terminal', () => {
     assert.ok(out.text.includes('event loop stopped 0.3 s'));
   });
 
+  test('the new-code prompt keeps its consequence at 80 columns while an event is held', () => {
+    const out = tty();
+    out.on('data', (d) => (out.text += d));
+    const screen = new TerminalScreen(out, { colour: false });
+    screen.hold(60_000);
+    screen.event({ text: 'sender 192.0.2.20' }, new Date('2026-12-04T19:02:14Z'));
+    screen.status(describeStatus(model({ prompt: 'new-code' })).parts);
+    assert.equal(out.text.split('\r\x1b[2K').at(-1), `NEW CODE?  ${WORDS.confirm}  ${WORDS.newCode}`);
+    screen.release();
+  });
+
   test('a whole run at 80 by 24: no event line scrolls the code until the hold ends', async () => {
     const relayPort = await relay({});
     const keep = join(folder, `code-hold-${Math.random().toString(16).slice(2)}.json`);
