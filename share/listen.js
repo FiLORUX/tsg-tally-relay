@@ -44,8 +44,12 @@ export function isIPv4(text) {
 /**
  * Binds UDP and TCP on `port` (and `bind`). Every read goes through
  * `engine.read()` before its bytes are used; packets from a read it drops
- * are deframed (TCP framing must stay in step) and discarded. `onFailure`
- * is called once if a listener fails after binding.
+ * are deframed (TCP framing must stay in step) and discarded. A TCP
+ * connection accepted counts as a read, and is closed unread while reads
+ * are dropped; every TCP connection is closed when the engine discards its
+ * table, so nothing a sender queued before is ever read. The sender
+ * connects again and sends its current state. `onFailure` is called once if
+ * a listener fails after binding.
  */
 export async function listen({ port, bind = '0.0.0.0', engine, allowed = null, onFailure = () => {} }) {
   const udp = dgram.createSocket({ type: 'udp4', reuseAddr: false });
@@ -54,6 +58,11 @@ export async function listen({ port, bind = '0.0.0.0', engine, allowed = null, o
     const address = socket.remoteAddress ?? '';
     if (allowed && !allowed.has(address)) {
       engine.refuse(address, 'sender');
+      socket.destroy();
+      return;
+    }
+    // Bytes may have waited on this connection before it was accepted.
+    if (engine.read() === null) {
       socket.destroy();
       return;
     }
@@ -73,6 +82,10 @@ export async function listen({ port, bind = '0.0.0.0', engine, allowed = null, o
     socket.on('close', forget);
     socket.on('error', forget);
   });
+
+  engine.onDiscard = () => {
+    for (const socket of connections.splice(0)) socket.destroy();
+  };
 
   udp.on('message', (message, remote) => {
     const at = engine.read();

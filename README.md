@@ -243,6 +243,12 @@ on this machine from the keep file's record, without contacting the relay.
   and never lengthens it. In ordinary running this adds up to one 50 ms
   tick to an age. A stop of more than 250 ms also discards the table, and
   packets are dropped until a turn of the loop reads nothing.
+- On every discard, a halt or a stall, every TCP connection from a sender is
+  closed, and a connection accepted while packets are dropped is closed
+  unread. What a TCP sender held back behind the closed receive window
+  arrives after the receive queue was found empty, and would otherwise be
+  read as fresh. A sender that connects again sends its current state; one
+  that does not leaves the viewers at NO LINK.
 - One sharer per code. A second on the same keep file or port stops on this
   machine. A copy of the keep file elsewhere takes the share over; the older
   sharer exits 5 and stays down.

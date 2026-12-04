@@ -22,6 +22,9 @@
 //   tick of age.
 // - A stall of the event loop longer than STALL_MS also discards the table,
 //   and every read is dropped until a turn of the loop finds the queue empty.
+//   Every TCP connection is ended with the table: what a TCP sender held
+//   back behind the closed receive window would otherwise arrive after that
+//   turn and be read as fresh.
 // - Seals and sends run one at a time, strictly in sequence order. Node's
 //   AES-GCM can complete out of call order, and a viewer drops any frame whose
 //   sequence is below one it has taken.
@@ -76,6 +79,7 @@ export class Engine {
   #silenceMs;
   #agePadMs;
   #createPublisher;
+  #onDiscard = () => {};
   /** Counters for the screen and the log. */
   counts = { frames: 0, dropped: 0, halts: 0, stalls: 0 };
 
@@ -127,6 +131,11 @@ export class Engine {
 
   get publisher() {
     return this.#publisher;
+  }
+
+  /** Called whenever the table is discarded, in the same synchronous step: the listeners end every TCP connection. */
+  set onDiscard(handler) {
+    this.#onDiscard = handler;
   }
 
   startTicks() {
@@ -398,7 +407,7 @@ export class Engine {
   #halted(lostMs) {
     this.counts.halts += 1;
     this.#onEvent({ type: 'halt', lostMs });
-    this.#source.discard();
+    this.#discard();
     this.#suspectUntilDrained();
     if (this.#code) this.#install();
   }
@@ -407,8 +416,13 @@ export class Engine {
     if (this.#suspect) return;
     this.counts.stalls += 1;
     this.#onEvent({ type: 'stall', gapMs });
-    this.#source.discard();
+    this.#discard();
     this.#suspectUntilDrained();
+  }
+
+  #discard() {
+    this.#source.discard();
+    this.#onDiscard();
   }
 
   #suspectUntilDrained() {

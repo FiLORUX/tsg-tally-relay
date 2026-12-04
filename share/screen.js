@@ -161,10 +161,10 @@ export function eventWords(event) {
         fields: { address: event.address, reason: event.reason, count: event.count },
       };
     case 'halt':
-      return { text: `monotonic clock halted ${seconds(event.lostMs)}: table discarded, new session`, event: 'clock-halt', fields: { lost_ms: Math.round(event.lostMs) } };
+      return { text: `monotonic clock halted ${seconds(event.lostMs)}: table discarded, TCP connections closed, new session`, event: 'clock-halt', fields: { lost_ms: Math.round(event.lostMs) } };
     case 'stall':
       return {
-        text: `event loop stopped ${seconds(event.gapMs)}: table discarded, packets dropped until the receive queue is empty`,
+        text: `event loop stopped ${seconds(event.gapMs)}: table discarded, TCP connections closed, packets dropped until the receive queue is empty`,
         event: 'stall',
         fields: { gap_ms: Math.round(event.gapMs) },
       };
