@@ -84,7 +84,7 @@ a { color: inherit; }
 <p>Requires Thåst Tally. After installing, scan the code again.</p>
 </div>
 ${link(env.APP_STORE_URL, 'Thåst Tally in the App Store')}
-<p class="quiet">Code stays in this browser; not sent to the server. The code grants view access.</p>
+<p class="quiet">Code not sent to the server. The code grants view access.</p>
 <div class="quiet">${link(env.PRIVACY_URL, 'Privacy')}</div>
 </main>
 <script src="/join.js"></script>

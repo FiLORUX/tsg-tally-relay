@@ -27,6 +27,10 @@ test('the landing page loads nothing from elsewhere and escapes its settings', a
   assert.ok(withCode.includes('Requires Thåst Tally. After installing, open the join link again.'));
   assert.ok(!/scan/i.test(withCode));
   assert.ok(html.slice(html.indexOf('id="without-code"')).includes('After installing, scan the code again.'));
+  // The code leaves the browser by the button, so the page claims only
+  // what holds: the server is never sent it.
+  assert.ok(html.includes('Code not sent to the server. The code grants view access.'));
+  assert.ok(!/stays in this browser/i.test(html));
 });
 
 test('the page script builds the app link from the fragment and sends nothing', async () => {
