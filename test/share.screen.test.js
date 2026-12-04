@@ -313,3 +313,46 @@ describe('the join code on a terminal', () => {
     }
   });
 });
+
+describe('the no-packet line', () => {
+  /** A log-form run against a relay port that refuses; `send` datagrams every 200 ms; `stallAt` ms blocks the loop 600 ms. */
+  async function hintRun({ send, stallAt = null }) {
+    const keep = join(folder, `code-hint-${Math.random().toString(16).slice(2)}.json`);
+    const port = await freePort();
+    const out = new PassThrough();
+    let text = '';
+    out.on('data', (d) => (text += d));
+    const control = {};
+    const running = main({
+      argv: ['--keep', keep, '--bind', '127.0.0.1', '--port', String(port), '--log'],
+      env: {}, stdout: out, stderr: new PassThrough(), stdin: null, signals: false, control,
+      endpoint: { host: '127.0.0.1', port: await freePort() }, tuning: { noPacketMs: 1500 },
+    });
+    const udp = createSocket('udp4');
+    const timer = send ? setInterval(() => udp.send(Buffer.from('0a00000000000300d0000000', 'hex'), port, '127.0.0.1'), 200) : null;
+    try {
+      if (stallAt !== null) {
+        await new Promise((r) => setTimeout(r, stallAt));
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 600);
+      }
+      await new Promise((r) => setTimeout(r, 2500));
+    } finally {
+      clearInterval(timer);
+      control.stop?.();
+      await running;
+      udp.close();
+    }
+    return text;
+  }
+
+  test('after a stall discards the table, packets still arriving are not reported as none', async () => {
+    const text = await hintRun({ send: true, stallAt: 1600 });
+    assert.match(text, / stall gap_ms=/);
+    assert.doesNotMatch(text, / no-packet /);
+  });
+
+  test('with no packet at all the line is written, once', async () => {
+    const text = await hintRun({ send: false });
+    assert.equal(text.match(/ no-packet port=/g)?.length, 1);
+  });
+});

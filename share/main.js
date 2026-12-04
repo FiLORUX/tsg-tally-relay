@@ -44,6 +44,9 @@ export function cleanup() {
   }
 }
 
+/** With no packet accepted since the start for this long, a line says so. */
+export const NO_PACKET_MS = 10_000;
+
 /** How long event lines are held after the code is drawn, so none scrolls it before a phone scans it. */
 export const CODE_HOLD_MS = 30_000;
 
@@ -194,7 +197,7 @@ async function run({ options, keepPath, env, stdout, stderr, stdin, platform, en
     names: options.names,
   });
   let onEngineEvent = () => {};
-  const { codeHoldMs = CODE_HOLD_MS, ...engineTuning } = tuning;
+  const { codeHoldMs = CODE_HOLD_MS, noPacketMs = NO_PACKET_MS, ...engineTuning } = tuning;
   const engine = new Engine({ clock, source, random: (n) => new Uint8Array(randomBytes(n)), onEvent: (event) => onEngineEvent(event), ...engineTuning });
   let finish = () => {};
   let listeners;
@@ -271,7 +274,9 @@ async function run({ options, keepPath, env, stdout, stderr, stdin, platform, en
       challengeAgeMs: engine.lastChallengeAt === null ? null : now - engine.lastChallengeAt,
       source: { heard: source.heardAt !== null, ...source.stats(now) },
     };
-    if (!model.source.heard && !hinted && now - startedAt >= 10_000) {
+    // Keyed on packets accepted since the start: a halt or a stall discards
+    // the table, which leaves it unheard while packets go on arriving.
+    if (source.packets === 0 && !hinted && now - startedAt >= noPacketMs) {
       hinted = true;
       say({ type: 'no-packet', port: options.port });
     }
