@@ -161,10 +161,13 @@ export function eventWords(event) {
         fields: { address: event.address, reason: event.reason, count: event.count },
       };
     case 'halt':
+      // What was observed: the monotonic clock fell behind the reference. A
+      // suspend and, where the reference is the wall clock, a forward step of
+      // it read the same, and are handled the same.
       return {
-        text: `monotonic clock halted ${seconds(event.lostMs)}: table discarded, TCP connections closed, new session; ages ${seconds(event.settlePadMs ?? 0)} longer for 240 s`,
-        event: 'clock-halt',
-        fields: { lost_ms: Math.round(event.lostMs), settle_pad_ms: event.settlePadMs ?? 0 },
+        text: `monotonic clock ${seconds(event.lostMs)} behind ${event.reference ?? 'wall'} clock: table discarded, TCP connections closed, new session; ages ${seconds(event.settlePadMs ?? 0)} longer for 240 s`,
+        event: 'clock-behind',
+        fields: { behind_ms: Math.round(event.lostMs), reference: event.reference ?? 'wall', settle_pad_ms: event.settlePadMs ?? 0 },
       };
     case 'stall':
       return {

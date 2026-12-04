@@ -66,6 +66,15 @@ describe('the status line', () => {
       '2026-12-04T19:02:14Z sharing viewers=4 frames=sent challenge_age_ms=12000 inputs=12 stale=0 packet_age_ms=212 refused=0 outside=0 senders=192.0.2.20 refresh_max_ms=1003');
   });
 
+  test('a halt is worded as the two clocks were observed, not as a cause', () => {
+    const halt = { type: 'halt', lostMs: 1000, reference: 'wall', settlePadMs: 1001 };
+    assert.equal(eventWords(halt).text, 'monotonic clock 1.0 s behind wall clock: table discarded, TCP connections closed, new session; ages 1.0 s longer for 240 s');
+    assert.equal(logLine(new Date('2026-12-04T19:02:14Z'), eventWords(halt).event, eventWords(halt).fields),
+      '2026-12-04T19:02:14Z clock-behind behind_ms=1000 reference=wall settle_pad_ms=1001');
+    assert.match(eventWords({ ...halt, lostMs: 3_600_200, reference: 'boot', settlePadMs: 1361 }).text, /^monotonic clock 3600 s behind boot clock: /);
+    assert.doesNotMatch(eventWords(halt).text, /halted/);
+  });
+
   test('no word for a bus: tally is RED, GREEN and YELLOW', () => {
     const events = [
       { type: 'sender', address: '192.0.2.20', senders: ['192.0.2.20', '192.0.2.31'] },

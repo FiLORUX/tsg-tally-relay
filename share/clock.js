@@ -58,7 +58,7 @@ export function bootClock(path = '/proc/uptime') {
 /** Thrown by a sealing clock when a halt is found during the seal. */
 export class ClockHalt extends Error {
   constructor() {
-    super('monotonic clock halted');
+    super('monotonic clock behind the reference clock');
     this.code = 'ECLOCKHALT';
   }
 }

@@ -450,6 +450,34 @@ describe('the sharer on a host whose clocks halt, stall or slew', () => {
     assert.equal(w.shows(1).kind, 'noLink');
   });
 
+  test('a forward step of the wall clock, where it is the reference, is handled as a halt: NO LINK, then a new session', async () => {
+    const w = new World();
+    await w.start();
+    const sender = repeating(w, {});
+    await w.run(10_000, { each: sender });
+    const before = w.frames.at(-1);
+    w.wall += 1000;
+    let grey = false;
+    await w.run(16_000, { each: () => { sender(); if (w.shows(1).kind === 'noLink') grey = true; } });
+    assert.equal(w.engine.counts.halts, 1);
+    const halt = w.events.find((e) => e.type === 'halt');
+    assert.ok(halt.lostMs >= 990 && halt.lostMs <= 1010 && halt.reference === 'wall', JSON.stringify(halt));
+    assert.notEqual(w.epochOf(w.frames.at(-1)), w.epochOf(before));
+    assert.ok(grey, 'the old session was never left');
+    assert.equal(w.shows(1).kind, 'lit', 'the new session is believed once it answers a challenge');
+  });
+
+  test('a backward step of the wall clock is no halt', async () => {
+    const w = new World();
+    await w.start();
+    const sender = repeating(w, {});
+    await w.run(5_000, { each: sender });
+    w.wall -= 5000;
+    await w.run(8_000, { each: sender });
+    assert.equal(w.engine.counts.halts, 0);
+    assert.equal(w.shows(1).kind, 'lit');
+  });
+
   test('without the halt check the same sleep shows a stale RED: the scenario has teeth', async () => {
     const w = new World();
     await w.start();
