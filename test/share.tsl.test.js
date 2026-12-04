@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { LAMP_GREEN, LAMP_RED, LAMP_YELLOW } from '../protocol/constants.js';
+import { LAMP_GREEN, LAMP_RED, LAMP_YELLOW, MAX_INPUT, SHORT_NAME_BYTES } from '../protocol/constants.js';
 import { TslSource } from '../share/source.js';
 import { COLOUR, Deframer, Mapping, parsePacket, TslTable } from '../share/tsl.js';
 
@@ -229,5 +229,63 @@ describe('the TSL source the sharer publishes', () => {
     assert.equal(source.heardAt, null);
     assert.deepEqual(source.inputs(), []);
     assert.equal(source.stats(600).refreshMaxMs, null);
+  });
+});
+
+describe('the table stays bounded under a hostile sender', () => {
+  /** One datagram of display messages, one per entry of `indices`, each with a label of `labelBytes` 'A'. */
+  const datagram = (indices, labelBytes = 0) => {
+    const bytes = new Uint8Array(6 + indices.length * (6 + labelBytes));
+    const view = new DataView(bytes.buffer);
+    view.setUint16(0, bytes.length - 2, true);
+    indices.forEach((index, n) => {
+      const at = 6 + n * (6 + labelBytes);
+      view.setUint16(at, index, true);
+      view.setUint16(at + 2, 0x01, true);
+      view.setUint16(at + 4, labelBytes, true);
+      bytes.fill(0x41, at + 6, at + 6 + labelBytes);
+    });
+    return bytes;
+  };
+
+  test('only displays 1 to 80 are kept; a broadcast after naming every index finishes at once', () => {
+    const source = new TslSource({ mapping: new Mapping() });
+    // Seven datagrams of 10 900 messages, each below the 65 507 byte UDP limit, name indices 0 to 65 534.
+    for (let first = 0; first < 0xffff; first += 10_900) {
+      const indices = Array.from({ length: Math.min(10_900, 0xffff - first) }, (_, n) => first + n);
+      assert.equal(source.packet(datagram(indices), '192.0.2.66', 1000).accepted, true);
+    }
+    assert.equal(source.stats(1000).inputs, MAX_INPUT);
+    assert.equal(source.stats(1000).outside, 0xffff - MAX_INPUT);
+    const started = performance.now();
+    // 10 900 broadcast messages: each used to walk all 65 535 kept displays.
+    source.packet(datagram(Array(10_900).fill(0xffff)), '192.0.2.66', 1001);
+    const elapsedMs = performance.now() - started;
+    assert.ok(elapsedMs < 1000, `a full broadcast datagram took ${elapsedMs.toFixed(0)} ms`);
+    assert.equal(source.inputs().length, MAX_INPUT);
+    assert.ok(source.inputs().every((e) => e.confirmedAt === 1001));
+  });
+
+  test('the table holds at most 80 displays, 80 names and 32 bytes of each label', () => {
+    const table = new TslTable(new Mapping());
+    for (let n = 0; n < 200; n += 1) {
+      table.apply(packet(datagram([0, 81 + n, 65_000 + n, 1 + (n % MAX_INPUT)], 60_000 / 4)), 100 + n);
+    }
+    assert.ok(table.lamps.size <= MAX_INPUT);
+    assert.ok(table.confirmations.size <= MAX_INPUT);
+    assert.ok(table.names.size <= MAX_INPUT);
+    for (const [index, label] of table.names) {
+      assert.ok(index >= 1 && index <= MAX_INPUT, `display ${index}`);
+      assert.equal(new TextEncoder().encode(label).length, SHORT_NAME_BYTES);
+    }
+  });
+
+  test('a label is cut on a character boundary', () => {
+    const table = new TslTable(new Mapping());
+    const label = new TextEncoder().encode('\u00fc'.repeat(20));
+    const bytes = join(hex('00 00 00 00 00 00'), hex('01 00 c1 00'), Uint8Array.of(label.length, 0), label);
+    new DataView(bytes.buffer).setUint16(0, bytes.length - 2, true);
+    table.apply(packet(bytes), 1);
+    assert.equal(table.names.get(1), '\u00fc'.repeat(16));
   });
 });

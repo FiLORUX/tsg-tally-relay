@@ -21,7 +21,8 @@
 // one packet. Over TCP packets are framed: DLE (0xFE) STX (0x02) opens one,
 // and a DLE inside it is sent twice.
 
-import { LAMP_GREEN, LAMP_RED, LAMP_YELLOW } from '../protocol/constants.js';
+import { LAMP_GREEN, LAMP_RED, LAMP_YELLOW, MAX_INPUT, SHORT_NAME_BYTES } from '../protocol/constants.js';
+import { truncateUtf8 } from '../protocol/codec.js';
 
 export const DEFAULT_PORT = 8900;
 export const BROADCAST = 0xffff;
@@ -197,6 +198,11 @@ function matches(colour, wanted) {
  * confirmed only by a message for it (or for every display), so a display
  * the sender has not mentioned for three seconds goes stale while the others
  * stay current. Times are the caller's monotonic milliseconds.
+ *
+ * Only displays 1 to MAX_INPUT are kept: no other can be published, and a
+ * sender (or any host that reaches the port) could otherwise name all 65 535
+ * indices and make each broadcast message walk them, stalling the event loop
+ * for seconds. The table is bounded at MAX_INPUT entries, so is a broadcast.
  */
 export class TslTable {
   lamps = new Map();
@@ -215,6 +221,7 @@ export class TslTable {
     for (const display of packet.displays) {
       const lit = this.mapping.lamps(display);
       const broadcast = display.index === BROADCAST;
+      if (!broadcast && (display.index < 1 || display.index > MAX_INPUT)) continue;
       let targets = [display.index];
       if (broadcast) {
         targets = [...this.lamps.keys()];
@@ -224,7 +231,8 @@ export class TslTable {
         this.lamps.set(index, lit);
         this.confirmations.set(index, at);
         // A broadcast never renames, and an empty label keeps the old name.
-        if (!broadcast && display.label) this.names.set(index, display.label);
+        // The names frame carries SHORT_NAME_BYTES, so no more is kept.
+        if (!broadcast && display.label) this.names.set(index, truncateUtf8(display.label, SHORT_NAME_BYTES));
       }
     }
   }
