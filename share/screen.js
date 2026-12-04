@@ -11,8 +11,8 @@ import { REFUSALS } from './tsl.js';
 export const WORDS = Object.freeze({
   waitingForCode: 'Code shown once the relay accepts the share.',
   privacy: 'End-to-end encrypted; key in the join code only. The code grants view access.',
-  newCode: 'The old code is revoked; its viewers are disconnected.',
-  confirm: 'Y to confirm',
+  newCode: 'old code revoked, its viewers disconnected',
+  confirm: 'Y confirms',
   keys: 'N new code, C show code, Ctrl-C stop',
 });
 
@@ -42,7 +42,7 @@ function logTime(date) {
 export function describe(model) {
   const { relay, source } = model;
   if (model.prompt === 'new-code') {
-    return { state: 'NEW CODE?', parts: [{ text: 'NEW CODE?' }, { text: WORDS.newCode }, { text: WORDS.confirm }], log: null };
+    return { state: 'NEW CODE?', parts: [{ text: 'NEW CODE?' }, { text: WORDS.confirm }, { text: WORDS.newCode }], log: null };
   }
   // The order is the order of importance: the line is cut at the width.
   const head = [];

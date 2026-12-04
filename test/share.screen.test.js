@@ -37,7 +37,13 @@ describe('the status line', () => {
     assert.equal(words(model({ relay: { state: 'refused', detail: 'HTTP 429', retryInMs: 2000 }, source: quiet })), 'RELAY REFUSED CONNECTION  HTTP 429  retry in 2.0 s');
     assert.match(words(model({ relay: { state: 'accepted', noReplyMs: 3100 } })), /^RELAY NO REPLY 3\.1 s  viewers 4/);
     assert.match(words(model({ relay: { state: 'accepted', backlogMs: 2400 } })), /^UPLINK BACKLOG 2\.4 s  viewers 4/);
-    assert.equal(words(model({ prompt: 'new-code' })), `NEW CODE?  ${WORDS.newCode}  ${WORDS.confirm}`);
+    assert.equal(words(model({ prompt: 'new-code' })), `NEW CODE?  ${WORDS.confirm}  ${WORDS.newCode}`);
+  });
+
+  test('the new-code prompt keeps its key at every width from 21 columns', () => {
+    const parts = describeStatus(model({ prompt: 'new-code' })).parts;
+    assert.equal(line(parts), 'NEW CODE?  Y confirms  old code revoked, its viewers disconnected');
+    for (let width = 21; width <= 79; width += 1) assert.ok(line(parts, { width }).startsWith('NEW CODE?  Y confirms'), `key cut at ${width} columns`);
   });
 
   test('flags who sets the tally, slow refresh, refusals and displays it cannot share', () => {
