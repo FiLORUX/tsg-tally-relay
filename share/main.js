@@ -15,7 +15,7 @@ import {
 import { Engine } from './engine.js';
 import { RelayLink, Revoker } from './link.js';
 import { isLocalAddress, listen, listeningAddresses, SourceError } from './listen.js';
-import { draw } from './qr.js';
+import { draw, needed } from './qr.js';
 import { describe, eventWords, LogScreen, tallyLine, TerminalScreen, WORDS } from './screen.js';
 import { TslSource } from './source.js';
 import { Mapping } from './tsl.js';
@@ -61,11 +61,14 @@ export const NO_PACKET_MS = 10_000;
 export const CODE_HOLD_MS = 30_000;
 
 /** The join link and its QR code, for a terminal of `columns` by `rows`: `{lines, qr}`, `qr` true when drawn. */
-export function joinBlock(link, columns, rows) {
+export function joinBlock(link, columns, rows, { reserve = 1 } = {}) {
   const out = [`Join link  ${link}`, `           ${WORDS.privacy}`];
-  const qr = draw(link, { columns, rows });
+  const qr = draw(link, { columns, rows, reserve });
   if (qr) out.push(...qr.lines);
-  else out.push(`           QR code needs 45 columns and 24 rows; this terminal has ${columns} by ${rows}.`);
+  else {
+    const need = needed(link, reserve);
+    out.push(`           QR code needs ${need.columns} columns and ${need.rows} rows; this terminal has ${columns} by ${rows}.`);
+  }
   return { lines: out, qr: Boolean(qr) };
 }
 
@@ -126,7 +129,7 @@ async function show({ keepPath, stdout, platform, fail }) {
   const keep = await readKeep(keepPath, { platform });
   if (!keep) return fail(`${keepPath}: no code kept.`, EXIT.usage);
   const { link } = await derive(keep.code);
-  const { lines } = joinBlock(link, stdout.columns || 80, (stdout.rows || 24) + 1);
+  const { lines } = joinBlock(link, stdout.columns || 80, (stdout.rows || 24), { reserve: 0 });
   lines.push(`Code       ${keepPath}, created ${keep.code.created.slice(0, 10)}`);
   if (keep.stopped) lines.push(`Stopped    ${stopText(keep.stopped)}${keep.stopped.detail ? ` (${keep.stopped.detail})` : ''} at ${keep.stopped.at}`);
   stdout.write(`${lines.join('\n')}\n`);

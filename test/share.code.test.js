@@ -17,7 +17,7 @@ import { fromHex, toBase64Url, toHex } from '../protocol/bytes.js';
 import {
   decodeKeep, defaultKeepPath, derive, encodeKeep, isHost, KeepError, KeepInUseError, lockKeep, makeCode, processIdentity, readKeep, sameCode, updateKeep, writeKeep,
 } from '../share/code.js';
-import { EXIT, main } from '../share/main.js';
+import { EXIT, joinBlock, main } from '../share/main.js';
 
 const vectors = JSON.parse(await readFile(new URL('../fixtures/vectors.json', import.meta.url), 'utf8'));
 const folder = await mkdtemp(join(tmpdir(), 'tally-share-code-'));
@@ -31,14 +31,14 @@ const fixed = (byte) => {
 };
 
 /** A main() whose output is collected. */
-async function run(argv, { tty = false } = {}) {
+async function run(argv, { tty = false, columns = 80, rows = 26 } = {}) {
   const out = new PassThrough();
   const err = new PassThrough();
   let stdout = '';
   let stderr = '';
   out.on('data', (d) => (stdout += d));
   err.on('data', (d) => (stderr += d));
-  if (tty) Object.assign(out, { isTTY: true, columns: 80, rows: 26 });
+  if (tty) Object.assign(out, { isTTY: true, columns, rows });
   const status = await main({ argv, env: {}, stdout: out, stderr: err, stdin: null, signals: false, endpoint: { host: '127.0.0.1', port: 9 } });
   // The streams pass their data on in a later tick.
   await new Promise((resolve) => setImmediate(resolve));
@@ -380,6 +380,27 @@ describe('refusals before any relay connection', () => {
     assert.equal(shown.status, 0);
     assert.ok(shown.stdout.includes((await derive(code)).link));
     assert.ok(!shown.stdout.includes(toBase64Url(code.publisherToken)));
+  });
+
+  test('--show states the terminal size as it is, and draws where the code fits without a status row', async () => {
+    const path = fresh();
+    const code = makeCode('tally.thast.live', { random: fixed(16) });
+    await writeKeep(path, { code });
+    const narrow = await run(['--keep', path, '--show'], { tty: true, columns: 44, rows: 30 });
+    assert.match(narrow.stdout, /QR code needs 45 columns and 23 rows; this terminal has 44 by 30\./);
+    const exact = await run(['--keep', path, '--show'], { tty: true, columns: 45, rows: 23 });
+    assert.ok(!/QR code needs/.test(exact.stdout), '45 by 23 holds the code when no status row is kept');
+    const short = await run(['--keep', path, '--show'], { tty: true, columns: 45, rows: 22 });
+    assert.match(short.stdout, /QR code needs 45 columns and 23 rows; this terminal has 45 by 22\./);
+  });
+
+  test('the join block quotes the footprint of the link, with the status row only where one is kept', async () => {
+    const { link } = await derive(makeCode('relay-with-a-rather-long-name.example.org', { random: fixed(17) }));
+    assert.match(joinBlock(link, 45, 24).lines.at(-1), /needs 49 columns and 26 rows; this terminal has 45 by 24\./);
+    assert.match(joinBlock(link, 45, 24, { reserve: 0 }).lines.at(-1), /needs 49 columns and 25 rows; this terminal has 45 by 24\./);
+    assert.equal(joinBlock(link, 49, 26).qr, true);
+    assert.equal(joinBlock(link, 49, 25).qr, false);
+    assert.equal(joinBlock(link, 49, 25, { reserve: 0 }).qr, true);
   });
 
   test('the log form refuses a code kept in memory only, since it would never be shown', async () => {

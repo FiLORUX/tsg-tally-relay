@@ -45,13 +45,19 @@ export function footprint(size) {
  * U+2580 with the upper module as foreground. The colours are the image, so
  * they are drawn under NO_COLOR too.
  */
-export function draw(text, { columns, rows }) {
+export function draw(text, { columns, rows, reserve = 1 }) {
   for (const level of ['M', 'L']) {
     const symbol = encode(text, level);
     const fit = footprint(symbol.size);
-    if (fit.columns <= columns && fit.rows + 1 <= rows) return { level, version: symbol.version, lines: lines(symbol) };
+    if (fit.columns <= columns && fit.rows + reserve <= rows) return { level, version: symbol.version, lines: lines(symbol) };
   }
   return null;
+}
+
+/** The smallest terminal `draw` accepts for `text` with `reserve` rows kept free: `{columns, rows}`. */
+export function needed(text, reserve = 1) {
+  const fit = footprint(encode(text, 'L').size);
+  return { columns: fit.columns, rows: fit.rows + reserve };
 }
 
 function lines({ size, dark }) {
