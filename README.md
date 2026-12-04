@@ -247,9 +247,9 @@ lamps and names; a line names any public address the sharer listens on.
 ### Not included
 
 No ATEM source. No proxy, no IPv6 listener, no TLS exception (it refuses to
-start with `NODE_TLS_REJECT_UNAUTHORIZED=0`). Not verified: macOS, Windows,
-Node.js 22 and 24 (tested on 26.13), npx from GitHub (run from a local copy
-of this tree only), a phone scanning the terminal's code (decoded by an
+start with `NODE_TLS_REJECT_UNAUTHORIZED=0`). The tests have run on Node.js
+24.22 and 26.13. Not verified: macOS, Windows, Node.js 22, npx from GitHub
+(run from a local copy of this tree only), a phone scanning the terminal's code (decoded by an
 independent decoder only), the Linux console's rendering of the code (SGR
 38;5;16 and 48;5;231, U+2580), a real suspend.
 
