@@ -33,6 +33,15 @@ test('the landing page loads nothing from elsewhere and escapes its settings', a
   assert.ok(!/stays in this browser/i.test(html));
 });
 
+test('the landing page links the App Store where the relay names it, and nothing where it does not', async () => {
+  const store = 'https://apps.apple.com/app/id6841197468';
+  const named = await landing({ APP_STORE_URL: store, PRIVACY_URL: 'https://tsg.thast.live/privacy/' }).text();
+  assert.ok(named.includes(`href="${store}"`));
+  assert.ok(named.includes('Thåst Tally in the App Store'));
+  const bare = await landing({ APP_STORE_URL: '' }).text();
+  assert.ok(!bare.includes('App Store'));
+});
+
 test('the page script builds the app link from the fragment and sends nothing', async () => {
   const text = await script().text();
   assert.ok(!/fetch|XMLHttpRequest|sendBeacon/.test(text));

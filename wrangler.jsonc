@@ -21,7 +21,7 @@
     // "TEAMID.bundle.id", comma-separated, for universal links. Empty: no
     // association file, and the landing page's button opens the app instead.
     "APP_IDS": "",
-    "APP_STORE_URL": "",
+    "APP_STORE_URL": "https://apps.apple.com/app/id6841197468",
     "PRIVACY_URL": ""
   }
   // Optional, per client address, for a relay open to the public:
