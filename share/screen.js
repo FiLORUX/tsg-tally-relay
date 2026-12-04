@@ -130,6 +130,8 @@ export function describe(model) {
     senders: source.senders.length ? source.senders.join(',') : '-',
     refresh_max_ms: source.refreshMaxMs === null ? '-' : Math.round(source.refreshMaxMs),
   });
+  // The state and its own detail: nothing is placed between them.
+  for (const part of head) part.head = true;
   return { state, parts: [...head, ...warnings, ...viewers, ...tail], log: { event, fields } };
 }
 
@@ -304,7 +306,11 @@ export class TerminalScreen {
   }
 
   #draw() {
-    const parts = this.#held.length ? [this.#status[0], { text: `events held ${this.#held.length}` }, ...this.#status.slice(1)].filter(Boolean) : this.#status;
+    let parts = this.#status;
+    if (this.#held.length) {
+      const at = Math.max(1, parts.findLastIndex((part) => part.head) + 1);
+      parts = [...parts.slice(0, at), { text: `events held ${this.#held.length}` }, ...parts.slice(at)];
+    }
     // One column short of the width: a full line wraps on some terminals.
     this.#out.write(`\r\x1b[2K${line(parts, { width: this.columns - 1, colour: this.#colour })}`);
   }

@@ -354,6 +354,9 @@ describe('the join code on a terminal', () => {
     screen.event({ text: 'refused from 192.0.2.40: not TSL' }, at);
     assert.ok(!out.text.includes('sender 192.0.2.20'), 'an event line was printed under the code');
     assert.match(out.text, /SHARING {2}events held 2 {2}viewers 1$/);
+    // The count follows the state and its own detail, never splits them.
+    screen.status(describeStatus(model({ relay: { state: 'unreachable', detail: 'ECONNRESET', retryInMs: 1700 }, source: quiet })).parts);
+    assert.match(out.text, /RELAY UNREACHABLE {2}ECONNRESET {2}retry in 1\.7 s {2}events held 2$/);
     screen.release();
     const after = out.text.indexOf('19:02:14Z  sender 192.0.2.20');
     assert.ok(after > 0 && after < out.text.indexOf('19:02:14Z  refused from'), 'held lines in order');
