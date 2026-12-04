@@ -73,14 +73,28 @@ every other Worker there, and a public relay can spend them.
 
 ## Headless sharer
 
-**Status, 04/12/2026: not yet for use on a production.** The program runs
-end to end and its tests pass, but a review after it was written confirmed
-three open faults in how it judges freshness: a stall shorter than 250 ms
-can stamp queued packets as fresh, the delay guard assumes a clock slew
-bound that is not checked, and data a TCP sender held back can be taken as
-fresh when it arrives. Under any of them a viewer could show a colour for
-longer than three seconds after its last confirmation. Use the app as the
-sharing device until these are fixed.
+**Status, 04/12/2026.** Automated tests, Node.js 26.13 on Linux: 235 of
+235 pass with `TALLY_WRANGLER` set (222 without it). They include a
+simulated sharer host against the reference publisher and viewer (clock
+halts, event-loop stalls, slews, the settling pad), and, against the relay
+in `wrangler dev` 4.168.0, a datagram lighting a lamp and NO LINK 3 s after
+the source stops, a lost socket and a restart, a new code revoking the old
+one, and a copy of the code taking the share over. Local end-to-end runs:
+the sharer in its own process, the relay in `wrangler dev`, an independent
+viewer with its own delay guard, TSL from software senders on 127.0.0.1,
+and a check every 5 ms that no colour shows without a datagram confirming
+it within 3 s. Cases: the source stopped (RED ended 2890 to 2942 ms after
+the last datagram); event-loop stops of 60 ms to 6 s; truncated, malformed,
+oversized, header-only and screen-control datagrams and displays outside 1
+to 80; 80 displays; the uplink held for 4 and 8 s and reset for 6 s;
+SIGTERM and SIGKILL restarts; two sharers on one code; wall-clock steps of
++5, -5 and -30 s; simulated suspends of 2, 5 and 20 s, one with the wall
+clock stepped back; TCP source stalls, a suspend and a 10 s backlog; every
+display index named, then a broadcast. No colour showed without such a
+datagram, except after datagrams with control bit 15 set, which confirm
+their tally bits under TSL 5.0 and which the check did not count. Not run:
+a hardware TSL UMD source, a mobile network, Windows, macOS, a real
+suspend, a phone scanning the terminal's QR code, a production.
 
 `share/` publishes a TSL UMD 5.0 source through the relay, as Share in the
 iPhone app does, from a computer that stays in place: a server, a Raspberry
