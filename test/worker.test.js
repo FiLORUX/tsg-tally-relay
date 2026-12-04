@@ -22,6 +22,11 @@ test('the landing page loads nothing from elsewhere and escapes its settings', a
   assert.ok(html.includes('a=1&#38;b=&#34;2&#34;'));
   assert.ok(!html.includes('javascript:'));
   assert.ok(!/src="https?:/.test(html));
+  // A code that arrived in the link may have been tapped, not scanned.
+  const withCode = html.slice(html.indexOf('id="with-code"'), html.indexOf('id="without-code"'));
+  assert.ok(withCode.includes('Requires Thåst Tally. After installing, open the join link again.'));
+  assert.ok(!/scan/i.test(withCode));
+  assert.ok(html.slice(html.indexOf('id="without-code"')).includes('After installing, scan the code again.'));
 });
 
 test('the page script builds the app link from the fragment and sends nothing', async () => {

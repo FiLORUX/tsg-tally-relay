@@ -77,11 +77,12 @@ a { color: inherit; }
 <div id="with-code" hidden>
 <p>Join code: shared tally.</p>
 <a id="open" href="#">Open in Thåst Tally</a>
+<p>Requires Thåst Tally. After installing, open the join link again.</p>
 </div>
 <div id="without-code">
 <p>Join: scan the QR code with the Camera app.</p>
-</div>
 <p>Requires Thåst Tally. After installing, scan the code again.</p>
+</div>
 ${link(env.APP_STORE_URL, 'Thåst Tally in the App Store')}
 <p class="quiet">Code stays in this browser; not sent to the server. The code grants view access.</p>
 <div class="quiet">${link(env.PRIVACY_URL, 'Privacy')}</div>
