@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createSocket } from 'node:dgram';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -117,6 +117,13 @@ describe('the status line', () => {
       '2026-12-04T19:02:14Z clock-behind behind_ms=1000 reference=wall settle_pad_ms=1001');
     assert.match(eventWords({ ...halt, lostMs: 3_600_200, reference: 'boot', settlePadMs: 1361 }).text, /^monotonic clock 3600 s behind boot clock: /);
     assert.doesNotMatch(eventWords(halt).text, /halted/);
+  });
+
+  test('viewers join by the link, on iPhone or iPad, not by an in-app scanner', async () => {
+    const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8');
+    assert.match(USAGE, /Viewers open the join link on iPhone or iPad with Thåst Tally installed\./);
+    assert.match(readme.replace(/\s+/g, ' '), /Viewers open the join link, by scanning the QR code with the Camera app or by the link itself, on iPhone or iPad\./);
+    for (const text of [USAGE, readme]) assert.doesNotMatch(text.replace(/\s+/g, ' '), /with the iPhone app|scanning the code with/);
   });
 
   test('no word for a bus: tally is RED, GREEN and YELLOW', () => {

@@ -84,9 +84,10 @@ sharing device until these are fixed.
 
 `share/` publishes a TSL UMD 5.0 source through the relay, as Share in the
 iPhone app does, from a computer that stays in place: a server, a Raspberry
-Pi, a laptop. Viewers join with the iPhone app by scanning its code. Node.js
-22 or later, no dependency, no build. Observed on Linux; macOS and Windows
-not verified.
+Pi, a laptop. Viewers open the join link, by scanning the QR code with the
+Camera app or by the link itself, on iPhone or iPad. Node.js 22 or later,
+no dependency, no build. Observed on Linux; macOS and Windows not
+verified.
 
 ```bash
 git clone https://github.com/FiLORUX/tsg-tally-relay && cd tsg-tally-relay

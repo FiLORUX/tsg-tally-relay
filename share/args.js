@@ -15,7 +15,7 @@ export class UsageError extends Error {
 export const USAGE = `Usage: thast-tally-share [options]
 
 Shares tally from a TSL UMD 5.0 sender through the Thåst Tally relay.
-Viewers join by scanning the code with the iPhone app.
+Viewers open the join link on iPhone or iPad with Thåst Tally installed.
 
 Source
   --port N            UDP and TCP port for TSL UMD 5.0 (default ${DEFAULT_PORT})
