@@ -1,0 +1,204 @@
+// What the sharer prints: every status line from a fixed model, the colour
+// words only, the width, and, through every way it can end, nothing secret
+// and no camera name on either output stream, in either form.
+
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { createSocket } from 'node:dgram';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { createServer as createNetServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, describe, test } from 'node:test';
+import { PassThrough } from 'node:stream';
+
+import { toBase64Url } from '../protocol/bytes.js';
+import { USAGE } from '../share/args.js';
+import { derive, readKeep } from '../share/code.js';
+import { main } from '../share/main.js';
+import { describe as describeStatus, eventWords, line, logLine, WORDS } from '../share/screen.js';
+import { REFUSALS } from '../share/tsl.js';
+
+const quiet = { heard: false, inputs: 0, stale: 0, red: [], green: [], yellow: [], packetAgeMs: null, refused: 0, outside: 0, senders: [], refreshMaxMs: null };
+const live = { heard: true, inputs: 12, stale: 0, red: [3], green: [5, 7], yellow: [], packetAgeMs: 212, refused: 0, outside: 0, senders: ['192.0.2.20'], refreshMaxMs: 1003 };
+const model = (over) => ({ relay: { state: 'accepted' }, shown: true, prompt: null, viewers: 4, paused: false, challengeAgeMs: 12_000, source: live, ...over });
+const words = (m) => line(describeStatus(m).parts);
+
+describe('the status line', () => {
+  test('says what is observed, in colour words only', () => {
+    assert.equal(words(model({ relay: { state: 'connecting' }, shown: false, viewers: null, source: quiet })), `RELAY CONNECTING  ${WORDS.waitingForCode}`);
+    assert.equal(words(model({ viewers: 0, paused: true, challengeAgeMs: null, source: quiet })), 'WAITING FOR SOURCE  viewers 0, frames paused');
+    assert.equal(words(model({})), 'SHARING  viewers 4  inputs 12  RED 3  GREEN 5,7  packet age 0.2 s');
+    assert.equal(words(model({ source: { ...live, packetAgeMs: 17_000, stale: 12, red: [], green: [] } })), 'SOURCE STALE  viewers 4  inputs 12, 12 stale  packet age 17 s');
+    assert.equal(words(model({ relay: { state: 'unreachable', detail: 'ECONNREFUSED', retryInMs: 4000 } })), 'RELAY UNREACHABLE  ECONNREFUSED  retry in 4.0 s  inputs 12  RED 3  GREEN 5,7  packet age 0.2 s');
+    assert.equal(words(model({ challengeAgeMs: 41_000 })), 'SHARING  viewers 4  inputs 12  RED 3  GREEN 5,7  packet age 0.2 s  no challenge for 41 s');
+    assert.equal(words(model({ relay: { state: 'refused', detail: 'HTTP 429', retryInMs: 2000 }, source: quiet })), 'RELAY REFUSED CONNECTION  HTTP 429  retry in 2.0 s');
+    assert.match(words(model({ relay: { state: 'accepted', noReplyMs: 3100 } })), /^RELAY NO REPLY 3\.1 s  viewers 4/);
+    assert.match(words(model({ relay: { state: 'accepted', backlogMs: 2400 } })), /^UPLINK BACKLOG 2\.4 s  viewers 4/);
+    assert.equal(words(model({ prompt: 'new-code' })), `NEW CODE?  ${WORDS.newCode}  ${WORDS.confirm}`);
+  });
+
+  test('flags who sets the tally, slow refresh, refusals and displays it cannot share', () => {
+    const busy = { ...live, senders: ['192.0.2.20', '192.0.2.31'], refreshMaxMs: 2100, refused: 14, outside: 2, yellow: [9] };
+    assert.equal(words(model({ source: busy })),
+      'SHARING  senders 2: 192.0.2.20, 192.0.2.31  refresh max 2.1 s  refused 14  outside 1-80: 2  viewers 4  inputs 12  RED 3  GREEN 5,7  YELLOW 9  packet age 0.2 s');
+    assert.ok(line(describeStatus(model({ source: busy })).parts, { width: 79 }).startsWith('SHARING  senders 2: 192.0.2.20, 192.0.2.31'), 'a warning is never cut');
+    assert.ok(!words(model({ source: { ...live, refreshMaxMs: 1999 } })).includes('refresh max'));
+  });
+
+  test('is cut to the width, and tinted only when colour is wanted', () => {
+    const parts = describeStatus(model({ source: { ...live, red: Array.from({ length: 40 }, (_, i) => i + 1) } })).parts;
+    assert.equal(line(parts, { width: 79 }).length, 79);
+    assert.ok(!line(parts, { width: 200 }).includes('\x1b'));
+    assert.ok(line(parts, { width: 200, colour: true }).includes('\x1b[31mRED 1,2,3'));
+  });
+
+  test('a log value with a space is quoted, so every line stays key=value', () => {
+    assert.equal(logLine(new Date('2026-12-04T19:02:14Z'), 'start', { keep: '/Users/op/Library/Application Support/thast-tally-share/code.json', port: 8900 }),
+      '2026-12-04T19:02:14Z start keep="/Users/op/Library/Application Support/thast-tally-share/code.json" port=8900');
+  });
+
+  test('the log form carries the same facts as fields, and no colour', () => {
+    const { log } = describeStatus(model({}));
+    assert.equal(logLine(new Date('2026-12-04T19:02:14.250Z'), log.event, log.fields),
+      '2026-12-04T19:02:14Z sharing viewers=4 frames=sent challenge_age_ms=12000 inputs=12 stale=0 packet_age_ms=212 refused=0 outside=0 senders=192.0.2.20 refresh_max_ms=1003');
+  });
+
+  test('no word for a bus: tally is RED, GREEN and YELLOW', () => {
+    const events = [
+      { type: 'sender', address: '192.0.2.20', senders: ['192.0.2.20', '192.0.2.31'] },
+      { type: 'refused', address: '192.0.2.40', reason: 'tsl31', first: true, count: 1 },
+      { type: 'halt', lostMs: 3_600_200 }, { type: 'stall', gapMs: 2010 }, { type: 'drained', dropped: 3 },
+      { type: 'revoked', created: '2026-12-03T10:00:00Z' }, { type: 'revocation-pending', detail: 'ECONNREFUSED' },
+      { type: 'no-packet', port: 8900 }, { type: 'public', address: '203.0.113.7', port: 8900 }, { type: 'new-code' },
+    ];
+    const text = [USAGE, ...Object.values(WORDS), ...Object.values(REFUSALS), ...events.map((e) => eventWords(e).text)].join('\n');
+    assert.doesNotMatch(text, /\b(PGM|PST|PVW|programme|program|preset|preview)\b/i);
+    assert.equal(eventWords({ type: 'refused', address: '192.0.2.40', reason: 'tsl31', first: true, count: 1 }).text,
+      'refused from 192.0.2.40: TSL 3.1 packets; this sharer reads TSL UMD 5.0');
+  });
+});
+
+// ── Every way out, against a relay that does what the test says ──────────
+
+const folder = await mkdtemp(join(tmpdir(), 'tally-share-screen-'));
+const servers = [];
+after(async () => {
+  for (const s of servers) s.close();
+  await rm(folder, { recursive: true, force: true });
+});
+
+function frame(opcode, payload) {
+  const body = Buffer.from(payload);
+  return Buffer.concat([Buffer.from([0x80 | opcode, body.length]), body]);
+}
+
+/** A relay that accepts a publisher and then behaves as `script` says; or refuses with `status`. */
+async function relay({ status, script = () => {} }) {
+  const server = createServer();
+  const sockets = new Set();
+  server.on('upgrade', (request, socket) => {
+    sockets.add(socket);
+    socket.on('error', () => {});
+    if (status) {
+      socket.end(`HTTP/1.1 ${status} No\r\nContent-Length: 0\r\n\r\n`);
+      return;
+    }
+    const accept = createHash('sha1').update(`${request.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    socket.write(frame(0x1, JSON.stringify({ t: 'viewers', n: 1 })));
+    script({ close: (code) => socket.write(frame(0x8, Buffer.from([code >> 8, code & 0xff]))) });
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  servers.push({ close: () => { for (const s of sockets) s.destroy(); server.close(); } });
+  return server.address().port;
+}
+
+async function freePort() {
+  const server = createNetServer().listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address();
+  server.close();
+  return port;
+}
+
+/** A TSL packet whose one display carries `label`. */
+function labelled(label) {
+  const text = Buffer.from(label);
+  const bytes = Buffer.alloc(12 + text.length);
+  bytes.writeUInt16LE(bytes.length - 2, 0);
+  bytes.writeUInt16LE(3, 6);
+  bytes.writeUInt16LE(0xd1, 8);
+  bytes.writeUInt16LE(text.length, 10);
+  text.copy(bytes, 12);
+  return bytes;
+}
+
+/** Runs the sharer to its end and returns everything it wrote, with the secrets to look for. */
+async function exitPath({ relayPort, form, end }) {
+  const keep = join(folder, `code-${Math.random().toString(16).slice(2)}.json`);
+  const port = await freePort();
+  const out = new PassThrough();
+  const err = new PassThrough();
+  let stdout = '';
+  let stderr = '';
+  let seenViewers;
+  const accepted = new Promise((resolve) => (seenViewers = resolve));
+  out.on('data', (d) => {
+    stdout += d;
+    if (stdout.includes('viewers')) seenViewers();
+  });
+  err.on('data', (d) => (stderr += d));
+  if (form === 'terminal') Object.assign(out, { isTTY: true, columns: 80, rows: 26 });
+  const control = {};
+  const running = main({
+    argv: ['--keep', keep, '--bind', '127.0.0.1', '--port', String(port), ...(form === 'log' ? ['--log'] : [])],
+    env: {}, stdout: out, stderr: err, stdin: null, signals: false, control, endpoint: { host: '127.0.0.1', port: relayPort },
+  });
+  // Once the code exists, a sender names a camera.
+  for (let i = 0; i < 200 && !(await readKeep(keep).catch(() => null)); i += 1) await new Promise((r) => setImmediate(r));
+  const udp = createSocket('udp4');
+  udp.send(labelled('SECRET-CAM-NAME'), port, '127.0.0.1');
+  if (end === 'stop') {
+    // Accepted by the relay: the status line names the viewers.
+    await accepted;
+    control.stop();
+  }
+  const status = await running;
+  udp.close();
+  await new Promise((r) => setImmediate(r));
+  const { code } = await readKeep(keep);
+  const derived = await derive(code);
+  return { status, stdout, stderr, code, derived };
+}
+
+describe('every way the sharer ends', () => {
+  const cases = [
+    ['taken over', { script: ({ close }) => setImmediate(() => close(4409)) }, 5],
+    ['revoked', { script: ({ close }) => setImmediate(() => close(4410)) }, 4],
+    ['refused', { status: 403 }, 4],
+    ['stopped', {}, 0, 'stop'],
+  ];
+  for (const form of ['log', 'terminal']) {
+    for (const [name, behaviour, expected, end] of cases) {
+      test(`${name}, ${form} form: the right status, no secret, no camera name`, async () => {
+        const relayPort = await relay(behaviour);
+        const result = await exitPath({ relayPort, form, end });
+        assert.equal(result.status, expected, result.stderr);
+        const both = result.stdout + result.stderr;
+        const never = {
+          publisherToken: toBase64Url(result.code.publisherToken),
+          viewToken: toBase64Url(result.derived.viewToken),
+          viewHash: toBase64Url(result.derived.viewHash),
+          name: 'SECRET-CAM-NAME',
+        };
+        if (form === 'log') Object.assign(never, { roomSecret: toBase64Url(result.code.roomSecret), roomId: toBase64Url(result.derived.roomId), link: result.derived.link });
+        for (const [what, value] of Object.entries(never)) assert.ok(!both.includes(value), `${what} printed`);
+        if (form === 'terminal' && behaviour.status === undefined) assert.ok(result.stdout.includes(result.derived.link), 'the join link shows once accepted');
+      });
+    }
+  }
+});

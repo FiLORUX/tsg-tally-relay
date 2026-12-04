@@ -1,0 +1,274 @@
+// What the sharer prints, in two forms. On a terminal: a few header lines,
+// event lines appended above one status line that is redrawn and cut to the
+// width, and the join code once the relay has accepted the share. In log
+// form (--log, or output not to a terminal): one line per event and per
+// change of state, viewers, inputs or senders, and one a minute. Nothing in
+// either form names a camera, and the log form never holds the join link,
+// a lamp or a secret. Every string is here, for the tests.
+
+import { REFUSALS } from './tsl.js';
+
+export const WORDS = Object.freeze({
+  waitingForCode: 'Code shown once the relay accepts the share.',
+  privacy: 'End-to-end encrypted; key in the join code only. The code grants view access.',
+  newCode: 'The old code is revoked; its viewers are disconnected.',
+  confirm: 'Y to confirm',
+  keys: 'N new code, C show code, Ctrl-C stop',
+});
+
+const TINT = Object.freeze({ RED: '31', GREEN: '32', YELLOW: '33' });
+/** Beyond the 30 s an anchored viewer waits between challenges, with a margin. */
+export const STALE_CHALLENGE_MS = 35_000;
+
+/** 0.2 s under ten seconds, whole seconds above. */
+export function seconds(ms) {
+  return ms < 10_000 ? `${(Math.max(0, ms) / 1000).toFixed(1)} s` : `${Math.round(ms / 1000)} s`;
+}
+
+/** UTC to the second: `19:02:14Z`. */
+export function clockTime(date) {
+  return `${date.toISOString().slice(11, 19)}Z`;
+}
+
+function logTime(date) {
+  return `${date.toISOString().slice(0, 19)}Z`;
+}
+
+/**
+ * The status as words: `{state, parts, log}`. `parts` are `{text, tint?}`,
+ * most important first, since the line is cut at the terminal's width;
+ * `log` is the event name and fields of the log form.
+ */
+export function describe(model) {
+  const { relay, source } = model;
+  if (model.prompt === 'new-code') {
+    return { state: 'NEW CODE?', parts: [{ text: 'NEW CODE?' }, { text: WORDS.newCode }, { text: WORDS.confirm }], log: null };
+  }
+  // The order is the order of importance: the line is cut at the width.
+  const head = [];
+  const fields = {};
+  let state;
+  let event;
+  if (relay.state === 'accepted') {
+    if (relay.noReplyMs !== undefined) {
+      state = `RELAY NO REPLY ${seconds(relay.noReplyMs)}`;
+      event = 'no-reply';
+      fields.no_reply_ms = Math.round(relay.noReplyMs);
+    } else if (relay.backlogMs !== undefined) {
+      state = `UPLINK BACKLOG ${seconds(relay.backlogMs)}`;
+      event = 'backlog';
+      fields.backlog_ms = Math.round(relay.backlogMs);
+    } else if (!source.heard) {
+      state = 'WAITING FOR SOURCE';
+      event = 'waiting';
+    } else if (source.packetAgeMs >= 3000) {
+      state = 'SOURCE STALE';
+      event = 'stale';
+    } else {
+      state = 'SHARING';
+      event = 'sharing';
+    }
+    head.push({ text: state });
+  } else if (relay.state === 'connecting') {
+    state = 'RELAY CONNECTING';
+    event = 'connecting';
+    head.push({ text: state });
+    if (!model.shown) head.push({ text: WORDS.waitingForCode });
+  } else {
+    state = relay.state === 'refused' ? 'RELAY REFUSED CONNECTION' : 'RELAY UNREACHABLE';
+    event = relay.state === 'refused' ? 'refused' : 'unreachable';
+    head.push({ text: state }, { text: relay.detail });
+    if (relay.retryInMs !== undefined) head.push({ text: `retry in ${seconds(relay.retryInMs)}` });
+    fields.detail = relay.detail;
+    if (relay.retryInMs !== undefined) fields.retry_ms = Math.round(relay.retryInMs);
+  }
+  // Warnings come straight after the state, so the width never cuts them.
+  const warnings = [];
+  if (source.heard) {
+    if (source.senders.length > 1) warnings.push({ text: `senders ${source.senders.length}: ${source.senders.join(', ')}` });
+    if (source.refreshMaxMs !== null && source.refreshMaxMs >= 2000) warnings.push({ text: `refresh max ${seconds(source.refreshMaxMs)}` });
+    if (source.refused) warnings.push({ text: `refused ${source.refused}` });
+    if (source.outside) warnings.push({ text: `outside 1-80: ${source.outside}` });
+  }
+  const viewers = [];
+  if (relay.state === 'accepted') {
+    let text = `viewers ${model.viewers ?? 0}`;
+    if (model.paused) text += ', frames paused';
+    viewers.push({ text });
+    fields.viewers = model.viewers ?? 0;
+    fields.frames = model.paused ? 'paused' : 'sent';
+    fields.challenge_age_ms = model.challengeAgeMs === null ? '-' : Math.round(model.challengeAgeMs);
+  }
+  const tail = [];
+  if (source.heard) {
+    tail.push({ text: source.stale ? `inputs ${source.inputs}, ${source.stale} stale` : `inputs ${source.inputs}` });
+    for (const [word, list] of [['RED', source.red], ['GREEN', source.green], ['YELLOW', source.yellow]]) {
+      if (list.length) tail.push({ text: `${word} ${list.join(',')}`, tint: TINT[word] });
+    }
+    tail.push({ text: `packet age ${seconds(source.packetAgeMs)}` });
+  }
+  // An anchored viewer challenges every 30 s: longer silence while viewers are reported is shown.
+  if (relay.state === 'accepted' && (model.viewers ?? 0) > 0 && model.challengeAgeMs !== null && model.challengeAgeMs > STALE_CHALLENGE_MS) {
+    tail.push({ text: `no challenge for ${seconds(model.challengeAgeMs)}` });
+  }
+  Object.assign(fields, {
+    inputs: source.inputs,
+    stale: source.stale,
+    packet_age_ms: source.packetAgeMs === null ? '-' : Math.round(source.packetAgeMs),
+    refused: source.refused,
+    outside: source.outside,
+    senders: source.senders.length ? source.senders.join(',') : '-',
+    refresh_max_ms: source.refreshMaxMs === null ? '-' : Math.round(source.refreshMaxMs),
+  });
+  return { state, parts: [...head, ...warnings, ...viewers, ...tail], log: { event, fields } };
+}
+
+/** The parts as one line of at most `width` characters, tinted only when `colour` is true. */
+export function line(parts, { width = Infinity, colour = false } = {}) {
+  let out = '';
+  let length = 0;
+  for (const [i, part] of parts.entries()) {
+    const gap = i === 0 ? '' : '  ';
+    const room = width - length - gap.length;
+    if (room <= 0) break;
+    const text = part.text.length > room ? part.text.slice(0, room) : part.text;
+    out += gap + (colour && part.tint ? `\x1b[${part.tint}m${text}\x1b[39m` : text);
+    length += gap.length + text.length;
+    if (text !== part.text) break;
+  }
+  return out;
+}
+
+/** `key=value` pairs; a value holding a space or a quote is written as a JSON string. */
+export function logLine(date, event, fields = {}) {
+  const pairs = Object.entries(fields).map(([k, v]) => `${k}=${/[\s"]/.test(String(v)) ? JSON.stringify(String(v)) : v}`);
+  return [logTime(date), event, ...pairs].join(' ');
+}
+
+/** An event as `{text}` for the terminal and `{event, fields}` for the log; null to show nothing. */
+export function eventWords(event) {
+  switch (event.type) {
+    case 'sender':
+      return {
+        text: event.senders.length > 1 ? `sender ${event.address}; senders ${event.senders.length}: ${event.senders.join(', ')}` : `sender ${event.address}`,
+        event: 'sender',
+        fields: { address: event.address, senders: event.senders.join(',') },
+      };
+    case 'refused':
+      return {
+        text: `refused from ${event.address}: ${REFUSALS[event.reason]}${event.count > 1 ? ` (${event.count} so far)` : ''}`,
+        event: 'refused',
+        fields: { address: event.address, reason: event.reason, count: event.count },
+      };
+    case 'halt':
+      return { text: `monotonic clock halted ${seconds(event.lostMs)}: table discarded, new session`, event: 'clock-halt', fields: { lost_ms: Math.round(event.lostMs) } };
+    case 'stall':
+      return {
+        text: `event loop stopped ${seconds(event.gapMs)}: table discarded, packets dropped until the receive queue is empty`,
+        event: 'stall',
+        fields: { gap_ms: Math.round(event.gapMs) },
+      };
+    case 'drained':
+      return { text: `receive queue empty; ${event.dropped} packets dropped`, event: 'drained', fields: { dropped: event.dropped } };
+    case 'revoked':
+      return { text: 'old code revoked', event: 'old-code-revoked', fields: { created: event.created } };
+    case 'revocation-pending':
+      return { text: `old code revocation pending: ${event.detail}`, event: 'old-code-pending', fields: { detail: event.detail } };
+    case 'no-packet':
+      return {
+        text: `no packet on UDP or TCP ${event.port} in 10 s; check sender address, port and host firewall`,
+        event: 'no-packet',
+        fields: { port: event.port },
+      };
+    case 'public':
+      return {
+        text: `port ${event.port} open on ${event.address}, a public address: any host that reaches it can set the tally; use --bind or --from`,
+        event: 'public-address',
+        fields: { address: event.address, port: event.port },
+      };
+    case 'new-code':
+      return { text: 'new code; the old one is revoked once the relay is reached', event: 'new-code', fields: {} };
+    default:
+      return null;
+  }
+}
+
+/** The terminal form. `out` is a TTY stream. */
+export class TerminalScreen {
+  #out;
+  #colour;
+  #status = [];
+
+  constructor(out, { colour }) {
+    this.#out = out;
+    this.#colour = colour;
+  }
+
+  get columns() {
+    return this.#out.columns || 80;
+  }
+
+  get rows() {
+    return this.#out.rows || 24;
+  }
+
+  /** Lines above the status line, which is drawn again below them. */
+  print(lines) {
+    this.#out.write(`\r\x1b[2K${lines.join('\n')}\n`);
+    this.#draw();
+  }
+
+  event(words, date) {
+    this.print([`${clockTime(date)}  ${words.text}`]);
+  }
+
+  status(parts) {
+    this.#status = parts;
+    this.#draw();
+  }
+
+  #draw() {
+    // One column short of the width: a full line wraps on some terminals.
+    this.#out.write(`\r\x1b[2K${line(this.#status, { width: this.columns - 1, colour: this.#colour })}`);
+  }
+
+  /** The last status line, kept on screen. */
+  end(parts) {
+    this.#status = parts;
+    this.#draw();
+    this.#out.write('\n');
+  }
+}
+
+/** The log form. */
+export class LogScreen {
+  #out;
+  #last = null;
+  #lastAt = 0;
+
+  constructor(out) {
+    this.#out = out;
+  }
+
+  write(date, event, fields) {
+    this.#out.write(`${logLine(date, event, fields)}\n`);
+  }
+
+  event(words, date) {
+    this.write(date, words.event, words.fields);
+  }
+
+  /**
+   * One line when the state, viewers, frames sent or paused, inputs or
+   * senders change, and once a minute (`nowMs` monotonic).
+   */
+  status(described, date, nowMs) {
+    if (!described.log) return;
+    const { event, fields } = described.log;
+    const key = [event, fields.viewers, fields.frames, fields.inputs, fields.senders, fields.detail].join('|');
+    if (key === this.#last && nowMs - this.#lastAt < 60_000) return;
+    this.#last = key;
+    this.#lastAt = nowMs;
+    this.write(date, event, fields);
+  }
+}

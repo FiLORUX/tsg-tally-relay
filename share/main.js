@@ -1,0 +1,437 @@
+// The headless sharer: a TSL UMD 5.0 source published through the relay as
+// the iPhone app publishes, for crews on mobile data. Order matters: the
+// keep file's lock, the code and the source port are taken before the relay
+// is contacted, so a second sharer on the same file or port stops on this
+// machine and never takes over the first.
+
+import { randomBytes } from 'node:crypto';
+import { resolve } from 'node:path';
+
+import { parseArgs, USAGE, UsageError } from './args.js';
+import { SharerClock } from './clock.js';
+import {
+  DEFAULT_HOST, derive, ensureFolder, KeepError, lockKeep, makeCode, readKeep, sameCode, updateKeep, utc, writeKeep, defaultKeepPath,
+} from './code.js';
+import { Engine } from './engine.js';
+import { RelayLink, Revoker } from './link.js';
+import { isLocalAddress, listen, listeningAddresses, SourceError } from './listen.js';
+import { draw } from './qr.js';
+import { describe, eventWords, LogScreen, TerminalScreen, WORDS } from './screen.js';
+import { TslSource } from './source.js';
+import { Mapping } from './tsl.js';
+import { commit, VERSION } from './version.js';
+import { connect as openSocket } from './ws.js';
+
+export const EXIT = Object.freeze({ stopped: 0, internal: 1, usage: 2, source: 3, code: 4, takenOver: 5 });
+
+const STOP_TEXT = Object.freeze({
+  'taken-over': 'share taken over by another sharer of this code',
+  revoked: 'code revoked',
+  refused: 'code refused by the relay',
+});
+
+/** What must be undone on every way out, a crash included: the terminal mode, the lock. */
+const cleanups = new Set();
+
+export function cleanup() {
+  for (const undo of [...cleanups]) {
+    cleanups.delete(undo);
+    try {
+      undo();
+    } catch {
+      // Each undo is attempted; none may stop the others.
+    }
+  }
+}
+
+/** The join link and its QR code, for a terminal of `columns` by `rows`. */
+export function joinBlock(link, columns, rows) {
+  const out = [`Join link  ${link}`, `           ${WORDS.privacy}`];
+  const qr = draw(link, { columns, rows });
+  if (qr) out.push(...qr.lines);
+  else out.push(`           QR code needs 45 columns and 24 rows; this terminal has ${columns} by ${rows}.`);
+  return out;
+}
+
+function stoppedRefusal(path, stopped) {
+  const detail = stopped.detail ? ` (${stopped.detail})` : '';
+  const way = stopped.state === 'revoked' ? '--new-code makes a new code.' : '--resume shares this code again; --new-code makes a new one.';
+  return `${path}: ${STOP_TEXT[stopped.state]}${detail} at ${stopped.at}. ${way}`;
+}
+
+const stoppedExit = (stopped) => (stopped.state === 'taken-over' ? EXIT.takenOver : EXIT.code);
+
+/**
+ * Runs the sharer; resolves with the exit status. `endpoint` (`{host, port}`,
+ * plain ws) is for the tests and is reachable from no option or variable.
+ */
+export async function main(io = {}) {
+  const {
+    argv = process.argv.slice(2), env = process.env, stdout = process.stdout, stderr = process.stderr, stdin = process.stdin,
+    platform = process.platform, endpoint = null, signals = true, control = null, tuning = {},
+  } = io;
+  const fail = (text, status) => {
+    stderr.write(`${text}\n`);
+    return status;
+  };
+  let options;
+  try {
+    options = parseArgs(argv);
+  } catch (error) {
+    if (error instanceof UsageError) return fail(`${error.message}. --help lists the options.`, EXIT.usage);
+    throw error;
+  }
+  if (options.help) {
+    stdout.write(USAGE);
+    return EXIT.stopped;
+  }
+  if (options.version) {
+    const sha = commit();
+    stdout.write(`thast-tally-share ${VERSION}${sha ? `, commit ${sha}` : ''}, Node.js ${process.versions.node}\n`);
+    return EXIT.stopped;
+  }
+  if (env.NODE_TLS_REJECT_UNAUTHORIZED === '0') {
+    return fail('NODE_TLS_REJECT_UNAUTHORIZED=0 turns off certificate checks and would hand the publisher token to any interceptor; unset it.', EXIT.usage);
+  }
+  const keepPath = options.ephemeral ? null : resolve(options.keep ?? defaultKeepPath({ env, platform }));
+  try {
+    if (options.show) return await show({ keepPath, stdout, platform, fail });
+    if (options.newCode) return await newCode({ options, keepPath, stdout, platform, fail });
+  } catch (error) {
+    if (error instanceof KeepError) return fail(error.message, EXIT.usage);
+    throw error;
+  }
+  return run({ options, keepPath, env, stdout, stderr, stdin, platform, endpoint, signals, control, tuning, fail });
+}
+
+/** --show: the kept code's join link and QR code, to a terminal only. Never the publisher token. */
+async function show({ keepPath, stdout, platform, fail }) {
+  if (!stdout.isTTY) return fail('--show prints the join link to a terminal only.', EXIT.usage);
+  const keep = await readKeep(keepPath, { platform });
+  if (!keep) return fail(`${keepPath}: no code kept.`, EXIT.usage);
+  const { link } = await derive(keep.code);
+  const lines = joinBlock(link, stdout.columns || 80, (stdout.rows || 24) + 1);
+  lines.push(`Code       ${keepPath}, created ${keep.code.created.slice(0, 10)}`);
+  if (keep.stopped) lines.push(`Stopped    ${STOP_TEXT[keep.stopped.state]} at ${keep.stopped.at}`);
+  stdout.write(`${lines.join('\n')}\n`);
+  return EXIT.stopped;
+}
+
+/** --new-code: refused while a sharer holds the file, so the file has one writer. */
+async function newCode({ options, keepPath, stdout, platform, fail }) {
+  if (!options.keep) await ensureFolder(keepPath);
+  let release;
+  try {
+    release = await lockKeep(keepPath);
+  } catch (error) {
+    if (error instanceof KeepError) return fail(`${error.message}. Press N in that sharer, or stop it first.`, EXIT.usage);
+    throw error;
+  }
+  try {
+    const keep = await readKeep(keepPath, { platform });
+    const code = makeCode(options.relay ?? keep?.code.host ?? DEFAULT_HOST);
+    await writeKeep(keepPath, { code, retired: keep ? [...keep.retired, keep.code] : [], stopped: null }, { owner: keep?.owner });
+    stdout.write(keep
+      ? `New code kept in ${keepPath}. The old code is revoked when the sharer next reaches the relay.\n`
+      : `New code kept in ${keepPath}.\n`);
+    return EXIT.stopped;
+  } finally {
+    release();
+  }
+}
+
+async function run({ options, keepPath, env, stdout, stderr, stdin, platform, endpoint, signals, control, tuning, fail }) {
+  const form = options.log || !stdout.isTTY ? 'log' : 'terminal';
+  if (form === 'log' && options.ephemeral) {
+    return fail('The log form never shows the join code, and --ephemeral keeps none to show later. Drop --ephemeral; --show prints the kept code.', EXIT.usage);
+  }
+
+  // 1. The keep file and its lock.
+  let release = () => {};
+  let keep;
+  try {
+    if (keepPath) {
+      if (!options.keep) await ensureFolder(keepPath);
+      release = await lockKeep(keepPath);
+      keep = await readKeep(keepPath, { platform });
+      if (keep && options.relay && options.relay !== keep.code.host) {
+        throw new KeepError(`${keepPath}: holds a code for ${keep.code.host}; --relay names ${options.relay}. --new-code --relay ${options.relay} replaces it`);
+      }
+      if (keep?.stopped && !options.resume) {
+        release();
+        return fail(stoppedRefusal(keepPath, keep.stopped), stoppedExit(keep.stopped));
+      }
+      if (!keep) {
+        keep = { code: makeCode(options.relay ?? DEFAULT_HOST), retired: [], stopped: null };
+        await writeKeep(keepPath, keep);
+      } else if (keep.stopped) {
+        keep = { ...keep, stopped: null };
+        await writeKeep(keepPath, keep, { owner: keep.owner });
+      }
+    } else {
+      keep = { code: makeCode(options.relay ?? DEFAULT_HOST), retired: [], stopped: null };
+    }
+  } catch (error) {
+    release();
+    if (error instanceof KeepError) return fail(error.message, EXIT.usage);
+    throw error;
+  }
+  cleanups.add(release);
+  let current = keep.code;
+  let derived = await derive(current);
+  let retiredInMemory = [];
+
+  // 2. The source port, UDP and TCP.
+  const clock = new SharerClock();
+  const source = new TslSource({
+    mapping: options.swap ? Mapping.swapped(options.lamp) : new Mapping({ lamp: options.lamp }),
+    allowed: options.from,
+    names: options.names,
+  });
+  let onEngineEvent = () => {};
+  const engine = new Engine({ clock, source, random: (n) => new Uint8Array(randomBytes(n)), onEvent: (event) => onEngineEvent(event), ...tuning });
+  let finish = () => {};
+  let listeners;
+  try {
+    listeners = await listen({
+      port: options.port,
+      bind: options.bind ?? '0.0.0.0',
+      engine,
+      allowed: options.from,
+      onFailure: (error) => finish(EXIT.source, ['SOURCE FAILED', error.message], { event: 'source-failed', fields: { detail: error.message } }),
+    });
+  } catch (error) {
+    cleanup();
+    if (error instanceof SourceError) return fail(`SOURCE FAILED  ${error.message}`, EXIT.source);
+    throw error;
+  }
+
+  // 3. The screen.
+  stdout.on?.('error', () => {});
+  const screen = form === 'terminal' ? new TerminalScreen(stdout, { colour: !env.NO_COLOR }) : new LogScreen(stdout);
+  const say = (event) => {
+    const words = eventWords(event);
+    if (words) screen.event(words, new Date());
+  };
+  const addresses = listeningAddresses(options.bind);
+  const keys = form === 'terminal' && Boolean(stdin?.isTTY);
+  if (form === 'terminal') {
+    let sourceLine = `Source     TSL UMD 5.0, UDP and TCP port ${options.port}, ${addresses.length ? addresses.join(', ') : 'no external IPv4 address'}`;
+    if (options.from) sourceLine += `; from ${[...options.from].join(', ')} only`;
+    const lamp = options.lamp === 'any' ? 'any tally' : `${options.lamp} tally`;
+    const lines = [
+      sourceLine,
+      `Tally      ${lamp}; TSL ${options.swap ? 'green' : 'red'} lights RED, TSL ${options.swap ? 'red' : 'green'} GREEN, amber YELLOW${options.names ? '' : '; names not shared'}`,
+      `Relay      ${current.host}`,
+      keepPath ? `Code       kept in ${keepPath}, created ${current.created.slice(0, 10)}` : 'Code       in memory, ends with this process',
+    ];
+    if (keys) lines.push(`Keys       ${WORDS.keys}`);
+    screen.print(lines);
+  } else {
+    const sha = commit();
+    screen.write(new Date(), 'start', {
+      version: VERSION, commit: sha ?? '-', node: process.versions.node, port: options.port, addresses: addresses.join(',') || '-',
+      from: options.from ? [...options.from].join(',') : '-', lamp: options.lamp, swap: options.swap ? 1 : 0, names: options.names ? 1 : 0,
+      relay: current.host, keep: keepPath,
+    });
+  }
+  for (const address of addresses) if (!isLocalAddress(address)) say({ type: 'public', address, port: options.port });
+
+  // 4. The relay.
+  const connect = endpoint
+    ? (request) => openSocket({ ...request, host: endpoint.host, port: endpoint.port, secure: false })
+    : (request) => openSocket(request);
+  let shown = false;
+  let prompt = null;
+  let promptTimer = null;
+  let finishing = null;
+  const showCode = () => {
+    if (form === 'terminal') screen.print(joinBlock(derived.link, screen.columns, screen.rows));
+  };
+  const startedAt = clock.now();
+  let hinted = false;
+  const refresh = () => {
+    if (finishing) return;
+    const now = clock.now();
+    const model = {
+      relay: link.status,
+      shown,
+      prompt,
+      viewers: engine.viewers,
+      paused: engine.viewers !== null && engine.silent(now),
+      challengeAgeMs: engine.lastChallengeAt === null ? null : now - engine.lastChallengeAt,
+      source: { heard: source.heardAt !== null, ...source.stats(now) },
+    };
+    if (!model.source.heard && !hinted && now - startedAt >= 10_000) {
+      hinted = true;
+      say({ type: 'no-packet', port: options.port });
+    }
+    const described = describe(model);
+    if (form === 'terminal') screen.status(described.parts);
+    else screen.status(described, new Date(), now);
+  };
+
+  const pendingSaid = new Map();
+  const report = (error) => finish(EXIT.internal, ['INTERNAL ERROR', error?.code ?? error?.name ?? 'unknown'], { event: 'internal', fields: { error: error?.code ?? error?.name ?? 'unknown' } });
+  const keepUpdate = async (change) => {
+    if (!keepPath) return;
+    try {
+      await updateKeep(keepPath, current, change);
+    } catch (error) {
+      if (!(error instanceof KeepError)) throw error;
+      // Someone else wrote the file: this sharer is no longer its owner.
+      stderr.write(`${error.message}\n`);
+      finish(EXIT.usage, ['KEEP FILE CHANGED', 'not written'], { event: 'keep-changed', fields: {} });
+    }
+  };
+
+  const link = new RelayLink({
+    engine,
+    connect,
+    on: {
+      accepted: () => {
+        if (!shown) {
+          shown = true;
+          showCode();
+        }
+        refresh();
+      },
+      final: (verdict) => {
+        const status = verdict.final === 'taken-over' ? EXIT.takenOver : EXIT.code;
+        const words = { 'taken-over': 'SHARE TAKEN OVER', revoked: 'CODE REVOKED', refused: 'CODE REFUSED' }[verdict.final];
+        keepUpdate((k) => ({ ...k, stopped: { state: verdict.final, at: utc(new Date()), detail: verdict.detail } }))
+          .finally(() => finish(status, [words, verdict.detail, STOP_TEXT[verdict.final]], { event: verdict.final, fields: { detail: verdict.detail } }));
+      },
+      fault: (text) => finish(EXIT.internal, ['RELAY FAULT', text], { event: 'fault', fields: { detail: 'close 4400' } }),
+      status: () => refresh(),
+    },
+  });
+  const revoker = new Revoker({
+    connect,
+    derive,
+    on: {
+      revoked: (code) => {
+        retiredInMemory = retiredInMemory.filter((r) => !sameCode(r, code));
+        keepUpdate((k) => ({ ...k, retired: k.retired.filter((r) => !sameCode(r, code)) })).catch(report);
+        say({ type: 'revoked', created: code.created });
+      },
+      pending: (code, detail) => {
+        const key = code.created + code.host;
+        if (pendingSaid.get(key) === detail) return;
+        pendingSaid.set(key, detail);
+        say({ type: 'revocation-pending', detail });
+      },
+    },
+  });
+
+  onEngineEvent = (event) => {
+    if (event.type === 'fatal') {
+      report(event.error);
+      return;
+    }
+    // A sender's refusals: the first, then at 10, 100, 1000 and so on.
+    if (event.type === 'refused' && !(event.first || /^10+$/.test(String(event.count)))) return;
+    say(event);
+    if (event.type !== 'sender') refresh();
+  };
+
+  async function replaceCode() {
+    const old = current;
+    const fresh = makeCode(old.host);
+    if (keepPath) await updateKeep(keepPath, old, (k) => ({ code: fresh, retired: [...k.retired, k.code], stopped: null }));
+    else retiredInMemory.push(old);
+    current = fresh;
+    derived = await derive(fresh);
+    shown = false;
+    say({ type: 'new-code' });
+    engine.useCode({ roomSecret: fresh.roomSecret, roomId: derived.roomId });
+    // The old code's socket is let go before its revocation connects, so the
+    // relay's 4409 to it reaches nothing.
+    link.use(fresh, derived);
+    revoker.add(old);
+  }
+
+  // 5. Keys and signals.
+  const key = (byte) => {
+    if (byte === 0x03 || byte === 0x1c) {
+      finish(EXIT.stopped, ['STOPPED'], { event: 'stopped', fields: { by: 'key' } });
+      return;
+    }
+    if (prompt) {
+      clearTimeout(promptTimer);
+      prompt = null;
+      if (byte === 0x59 || byte === 0x79) replaceCode().catch(report);
+      refresh();
+      return;
+    }
+    if (byte === 0x4e || byte === 0x6e) {
+      prompt = 'new-code';
+      promptTimer = setTimeout(() => {
+        prompt = null;
+        refresh();
+      }, 10_000);
+      refresh();
+    } else if ((byte === 0x43 || byte === 0x63) && shown) {
+      showCode();
+    }
+  };
+  if (keys) {
+    stdin.setRawMode(true);
+    cleanups.add(() => {
+      stdin.setRawMode(false);
+      stdin.pause();
+    });
+    stdin.on('data', (chunk) => {
+      for (const byte of chunk) key(byte);
+    });
+    stdin.resume();
+  }
+  const handlers = {};
+  if (signals) {
+    for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+      handlers[name] = () => finish(EXIT.stopped, ['STOPPED'], { event: 'stopped', fields: { signal: name } });
+      process.on(name, handlers[name]);
+    }
+  }
+
+  // 6. Start.
+  let resolveDone;
+  const done = new Promise((resolveExit) => {
+    resolveDone = resolveExit;
+  });
+  const refreshTimer = setInterval(refresh, form === 'terminal' ? 250 : 1000);
+  finish = (status, parts, final) => {
+    if (finishing) return finishing;
+    finishing = (async () => {
+      clearInterval(refreshTimer);
+      clearTimeout(promptTimer);
+      revoker.stop();
+      await link.stop();
+      listeners.close();
+      for (const [name, handler] of Object.entries(handlers)) process.off(name, handler);
+      cleanup();
+      if (form === 'terminal') screen.end(parts.filter(Boolean).map((text) => ({ text })));
+      else screen.write(new Date(), final.event, { ...final.fields, exit: status });
+      resolveDone(status);
+      return status;
+    })().catch((error) => {
+      cleanup();
+      resolveDone(EXIT.internal);
+      return error;
+    });
+    return finishing;
+  };
+  if (control) {
+    // For the tests: the keys and a stop, without a terminal or a signal.
+    control.key = key;
+    control.stop = () => finish(EXIT.stopped, ['STOPPED'], { event: 'stopped', fields: { by: 'control' } });
+    // A lost socket: let it go and connect again, in the same session.
+    control.reconnect = () => link.use(current, derived);
+  }
+  engine.useCode({ roomSecret: current.roomSecret, roomId: derived.roomId });
+  engine.startTicks();
+  link.use(current, derived);
+  for (const old of keep.retired) revoker.add(old);
+  refresh();
+  return done;
+}

@@ -7,6 +7,9 @@
   "engines": {
     "node": ">=22"
   },
+  "bin": {
+    "thast-tally-share": "share/cli.js"
+  },
   "scripts": {
     "test": "node --test test/*.test.js",
     "fixtures": "node tools/make-fixtures.mjs"
