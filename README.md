@@ -73,6 +73,15 @@ every other Worker there, and a public relay can spend them.
 
 ## Headless sharer
 
+**Status, 04/12/2026: not yet for use on a production.** The program runs
+end to end and its tests pass, but a review after it was written confirmed
+three open faults in how it judges freshness: a stall shorter than 250 ms
+can stamp queued packets as fresh, the delay guard assumes a clock slew
+bound that is not checked, and data a TCP sender held back can be taken as
+fresh when it arrives. Under any of them a viewer could show a colour for
+longer than three seconds after its last confirmation. Use the app as the
+sharing device until these are fixed.
+
 `share/` publishes a TSL UMD 5.0 source through the relay, as Share in the
 iPhone app does, from a computer that stays in place: a server, a Raspberry
 Pi, a laptop. Viewers join with the iPhone app by scanning its code. Node.js
