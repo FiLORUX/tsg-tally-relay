@@ -260,7 +260,30 @@ export const processIdentity = Object.freeze({
       return null;
     }
   },
+  /**
+   * The wall-clock instant the process started, in milliseconds: the boot
+   * time (btime in /proc/stat, whole seconds) plus the start time in clock
+   * ticks, which Linux reports to user space at 100 per second (USER_HZ) on
+   * every architecture. Accurate to about 1 s; null where /proc is absent.
+   */
+  startedMs(pid) {
+    try {
+      const btime = /^btime (\d+)$/m.exec(readFileSync('/proc/stat', 'utf8'));
+      const ticks = processIdentity.start(pid);
+      if (!btime || ticks === null) return null;
+      return Number(btime[1]) * 1000 + Number(ticks) * 10;
+    } catch {
+      return null;
+    }
+  },
 });
+
+/**
+ * Margin on the comparison of a process's start with its lock's write time:
+ * btime is in whole seconds, so a holder that wrote its lock at once may
+ * appear to have started up to 1 s after it.
+ */
+const START_SLACK_MS = 2000;
 
 /** `PID BOOT START`, `-` for what cannot be read; a lock of the earlier form holds the id alone. */
 function parseLock(text) {
@@ -274,12 +297,23 @@ function parseLock(text) {
  * the lock stays, and its id may belong to another process by the next
  * start, most likely at boot: a lock from another boot, or whose id now
  * runs a process started at another time, is stale. Where neither can be
- * read, the id alone decides.
+ * read, the id alone decides. A lock that records no start time (the
+ * earlier form, PID alone, written by every sharer before the start time was
+ * added) is stale when the process now holding its id started more than
+ * START_SLACK_MS after the lock was written: the writer must have run first.
+ * This is the case after a reboot, where the id is most often 1. It is not
+ * applied to a lock that records a start time, which the exact tick
+ * comparison decides, because it rests on the wall clock: a forward step of
+ * the wall clock moves btime and could make a live holder look late.
  */
-function holderRuns(held, isAlive, identity) {
+function holderRuns(held, isAlive, identity, lockWrittenMs) {
   const boot = identity.boot();
   if (held.boot && boot && held.boot !== boot) return false;
   if (!isAlive(held.pid)) return false;
+  if (!held.start && lockWrittenMs !== null) {
+    const started = identity.startedMs?.(held.pid) ?? null;
+    if (started !== null && started > lockWrittenMs + START_SLACK_MS) return false;
+  }
   const start = identity.start(held.pid);
   return !(held.start && start && held.start !== start);
 }
@@ -293,12 +327,26 @@ function holderRuns(held, isAlive, identity) {
  */
 export async function lockKeep(path, { pid = process.pid, isAlive = alive, identity = processIdentity } = {}) {
   const lockPath = `${path}.lock`;
+  const scratchPath = `${lockPath}.${pid}.tmp`;
   const text = `${pid} ${identity.boot() ?? '-'} ${identity.start(pid) ?? '-'}\n`;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      const handle = await fs.open(lockPath, fsc.O_WRONLY | fsc.O_CREAT | fsc.O_EXCL | NOFOLLOW, 0o600);
-      await handle.writeFile(text);
-      await handle.close();
+      // The text is complete before the lock exists: written to a private
+      // file in the same folder, then linked to FILE.lock. link() fails
+      // with EEXIST atomically, so no reader ever finds an empty lock and
+      // takes it for a stale one.
+      await fs.unlink(scratchPath).catch(() => {});
+      const handle = await fs.open(scratchPath, fsc.O_WRONLY | fsc.O_CREAT | fsc.O_EXCL | NOFOLLOW, 0o600);
+      try {
+        await handle.writeFile(text);
+      } finally {
+        await handle.close();
+      }
+      try {
+        await fs.link(scratchPath, lockPath);
+      } finally {
+        await fs.unlink(scratchPath).catch(() => {});
+      }
       return () => {
         try {
           if (readFileSync(lockPath, 'utf8') === text) unlinkSync(lockPath);
@@ -311,14 +359,16 @@ export async function lockKeep(path, { pid = process.pid, isAlive = alive, ident
     }
     let held = null;
     let inode = null;
+    let writtenMs = null;
     try {
       const stat = await fs.lstat(lockPath);
       inode = stat.ino;
+      writtenMs = stat.mtimeMs;
       held = parseLock(await fs.readFile(lockPath, 'utf8'));
     } catch {
       continue;
     }
-    if (Number.isInteger(held.pid) && held.pid > 0 && held.pid !== pid && holderRuns(held, isAlive, identity)) {
+    if (Number.isInteger(held.pid) && held.pid > 0 && held.pid !== pid && holderRuns(held, isAlive, identity, writtenMs)) {
       throw new KeepInUseError(path, lockPath, held.pid);
     }
     try {

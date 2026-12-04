@@ -3,9 +3,11 @@
 // keep a second sharer, or a restarted one after a takeover, off the relay.
 
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { createSocket } from 'node:dgram';
 import { once } from 'node:events';
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { promises as fsPromises, readFileSync } from 'node:fs';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -152,6 +154,80 @@ describe('the keep file', () => {
     taken();
     await assert.rejects(stat(`${path}.lock`));
   });
+
+  test('the lock never exists without its text: a reader between its steps finds it whole or absent', async () => {
+    const path = fresh();
+    const lockPath = `${path}.lock`;
+    const seen = [];
+    const look = () => {
+      try {
+        seen.push(readFileSync(lockPath, 'utf8'));
+      } catch {
+        seen.push(null);
+      }
+    };
+    // Every step lockKeep takes through the promise API is preceded by a look
+    // at FILE.lock, as a second process might take it at that instant.
+    const original = { open: fsPromises.open, link: fsPromises.link, unlink: fsPromises.unlink };
+    fsPromises.open = async (...args) => {
+      look();
+      const handle = await original.open(...args);
+      const writeFile = handle.writeFile.bind(handle);
+      const close = handle.close.bind(handle);
+      handle.writeFile = async (...a) => { look(); const r = await writeFile(...a); look(); return r; };
+      handle.close = async () => { look(); const r = await close(); look(); return r; };
+      return handle;
+    };
+    fsPromises.link = async (...args) => { look(); const r = await original.link(...args); look(); return r; };
+    fsPromises.unlink = async (...args) => { look(); return original.unlink(...args); };
+    let release;
+    try {
+      release = await lockKeep(path, { pid: 1111, identity: { boot: () => 'boot-a', start: () => '500' } });
+    } finally {
+      Object.assign(fsPromises, original);
+    }
+    assert.ok(seen.length >= 4, `looked ${seen.length} times`);
+    for (const text of seen) assert.ok(text === null || text === '1111 boot-a 500\n', `a reader found ${JSON.stringify(text)}`);
+    release();
+  });
+
+  test('has exactly one holder when two processes lock the same file at the same instant', async () => {
+    // Two real processes, released together from a spin on the wall clock, so
+    // the window between creating a lock and writing its text is contested
+    // for real. In-process calls cannot reach it: one thread, no overlap.
+    // The winner holds the lock until both have reported, so a late starter
+    // always meets a live holder.
+    const child = `
+      import { lockKeep } from ${JSON.stringify(new URL('../share/code.js', import.meta.url).href)};
+      const [path, at] = process.argv.slice(1);
+      while (Date.now() < Number(at)) { /* spin */ }
+      try {
+        const release = await lockKeep(path);
+        console.log('held');
+        process.stdin.resume();
+        process.stdin.on('end', () => { release(); process.exit(0); });
+      } catch (error) { console.log(error.code ?? 'failed'); process.exit(0); }
+    `;
+    for (let round = 0; round < 25; round += 1) {
+      const path = fresh();
+      const at = Date.now() + 200;
+      const procs = [0, 1].map(() => spawn(process.execPath, ['--input-type=module', '-e', child, path, String(at)], { stdio: ['pipe', 'pipe', 'inherit'] }));
+      const lines = procs.map((proc) => new Promise((resolve, reject) => {
+        let out = '';
+        proc.stdout.on('data', (chunk) => {
+          out += chunk;
+          if (out.includes('\n')) resolve(out.trim());
+        });
+        proc.on('error', reject);
+        proc.on('close', () => resolve(out.trim()));
+      }));
+      const results = await Promise.all(lines);
+      const closed = procs.map((proc) => (proc.exitCode === null ? once(proc, 'close') : null));
+      for (const proc of procs) proc.stdin.end();
+      await Promise.all(closed);
+      assert.deepEqual(results.sort(), ['EKEEPINUSE', 'held'], `round ${round}: ${results}`);
+    }
+  });
 });
 
 describe('the lock after a power cut or a kill', () => {
@@ -194,6 +270,31 @@ describe('the lock after a power cut or a kill', () => {
     await assert.rejects(lockKeep(path, { pid: 2222, isAlive: () => true, identity: identity(null, {}) }), /in use by process 1/);
     await assert.rejects(lockKeep(path, { pid: 2222, isAlive: () => true }), /in use by process 1/);
     (await lockKeep(path, { pid: 2222, isAlive: () => false, identity: identity(null, {}) }))();
+  });
+
+  test('a lock of the earlier form is taken over when its process id now runs a process started after the lock was written', async () => {
+    const path = fresh();
+    await writeFile(`${path}.lock`, '1\n');
+    // Written at 10:00:00; process 1 started at 10:00:05, after a reboot.
+    const written = new Date('2026-12-04T10:00:00Z');
+    await utimes(`${path}.lock`, written, written);
+    const late = { boot: () => 'boot-b', start: () => '12', startedMs: () => written.getTime() + 5000 };
+    (await lockKeep(path, { pid: 2222, isAlive: () => true, identity: late }))();
+    // A process started within the 2 s margin, or before the lock, is still the holder.
+    for (const offsetMs of [-60_000, 0, 1500]) {
+      await writeFile(`${path}.lock`, '1\n');
+      await utimes(`${path}.lock`, written, written);
+      const early = { boot: () => 'boot-b', start: () => '12', startedMs: () => written.getTime() + offsetMs };
+      await assert.rejects(lockKeep(path, { pid: 2222, isAlive: () => true, identity: early }), /in use by process 1/, `offset ${offsetMs} ms`);
+    }
+  });
+
+  test('on this host, a lock of the earlier form left before this boot by an id now held by process 1 is taken over', { skip: (processIdentity.startedMs?.(1) ?? null) === null ? 'no /proc' : false }, async () => {
+    const path = fresh();
+    await writeFile(`${path}.lock`, '1\n');
+    const beforeBoot = new Date(processIdentity.startedMs(1) - 3_600_000);
+    await utimes(`${path}.lock`, beforeBoot, beforeBoot);
+    (await lockKeep(path, { pid: 2222, isAlive: () => true }))();
   });
 
   test('on this host a start time reads the same twice', { skip: processIdentity.start(process.pid) === null ? 'no /proc' : false }, () => {
