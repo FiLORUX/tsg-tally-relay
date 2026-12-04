@@ -17,6 +17,19 @@ export const WORDS = Object.freeze({
   keys: 'N new code, C show code, Ctrl-C stop',
 });
 
+// The fixed short form of each state, used when the full name does not fit.
+// A state is shown whole or as one of these, never cut at a word: 'SOURCE'
+// or 'RELAY NO' would name no state.
+const SHORT = Object.freeze({
+  'no-reply': 'NO REPLY',
+  backlog: 'BACKLOG',
+  waiting: 'NO SOURCE',
+  stale: 'STALE',
+  connecting: 'CONNECTING',
+  refused: 'REFUSED',
+  unreachable: 'UNREACHABLE',
+});
+
 const TINT = Object.freeze({ RED: '31', GREEN: '32', YELLOW: '33' });
 /** Beyond the 30 s an anchored viewer waits between challenges, with a margin. */
 export const STALE_CHALLENGE_MS = 35_000;
@@ -85,16 +98,16 @@ export function describe(model) {
       state = 'SHARING';
       event = 'sharing';
     }
-    head.push({ text: state });
+    head.push({ text: state, short: SHORT[event] });
   } else if (relay.state === 'connecting') {
     state = 'RELAY CONNECTING';
     event = 'connecting';
-    head.push({ text: state });
+    head.push({ text: state, short: SHORT[event] });
     if (!model.shown) head.push({ text: WORDS.waitingForCode });
   } else {
     state = relay.state === 'refused' ? 'RELAY REFUSED CONNECTION' : 'RELAY UNREACHABLE';
     event = relay.state === 'refused' ? 'refused' : 'unreachable';
-    head.push({ text: state }, { text: relay.detail });
+    head.push({ text: state, short: SHORT[event] }, { text: relay.detail });
     if (relay.retryInMs !== undefined) head.push({ text: `retry in ${seconds(relay.retryInMs)}` });
     fields.detail = relay.detail;
     if (relay.retryInMs !== undefined) fields.retry_ms = Math.round(relay.retryInMs);
@@ -116,12 +129,14 @@ export function describe(model) {
     fields.frames = model.paused ? 'paused' : 'sent';
     fields.challenge_age_ms = model.challengeAgeMs === null ? '-' : Math.round(model.challengeAgeMs);
   }
+  const lamps = [];
   const tail = [];
   if (source.heard) {
+    const groups = [['RED', source.red], ['GREEN', source.green], ['YELLOW', source.yellow]]
+      .filter(([, list]) => list.length)
+      .map(([word, list]) => ({ word, list, tint: TINT[word] }));
+    if (groups.length) lamps.push({ text: groups.map((g) => `${g.word} ${g.list.join(',')}`).join('  '), lamps: groups });
     tail.push({ text: source.stale ? `inputs ${source.inputs}, ${source.stale} stale` : `inputs ${source.inputs}` });
-    for (const [word, list] of [['RED', source.red], ['GREEN', source.green], ['YELLOW', source.yellow]]) {
-      if (list.length) tail.push({ text: `${word} ${list.join(',')}`, tint: TINT[word], lamp: { word, list } });
-    }
     tail.push({ text: `packet age ${seconds(source.packetAgeMs)}` });
   }
   // After a clock halt every published age is padded for SETTLE_MS: the
@@ -150,7 +165,7 @@ export function describe(model) {
   }
   // The state and its own detail: nothing is placed between them.
   for (const part of head) part.head = true;
-  return { state, parts: [...head, ...warnings, ...viewers, ...tail], log: { event, fields } };
+  return { state, parts: [...head, ...warnings, ...lamps, ...viewers, ...tail], log: { event, fields } };
 }
 
 /**
@@ -158,44 +173,70 @@ export function describe(model) {
  * `colour` is true. The line is the first parts in order, each whole: a part
  * cut at a character could show a number that was not there (RED 3,7,1 for
  * 3,7,12). The first part that does not fit ends the line, so a later part
- * never stands without an earlier one. A lamp list that does not fit is
- * shortened at a comma and ends with the count left out (RED 3,7 +1); the
- * state that does not fit loses whole words, and a trailing number with it.
+ * never stands without an earlier one. The state is whole or its fixed short
+ * form, never cut at a word. The lit colours are one group: when any input is
+ * left out, the group ends with the count of lit inputs not shown
+ * (RED 3,7  +2 lit), so a lit colour is never absent without a mark.
  */
 export function line(parts, { width = Infinity, colour = false } = {}) {
+  const at = parts.findIndex((p) => p.lamps);
+  const mark = at < 0 ? '' : `+${parts[at].lamps.reduce((n, g) => n + g.list.length, 0)} lit`;
+  // Room kept for the mark while a part ahead of the colours is placed, so
+  // a part ahead never takes the room the mark needs.
+  const keep = (i) => (mark && i < at ? 2 + mark.length : 0);
   let out = '';
   let length = 0;
   for (const [i, part] of parts.entries()) {
     const gap = i === 0 ? '' : '  ';
     const room = width - length - gap.length;
-    const text = i === 0 ? stateWords(part.text, room) : fit(part, room);
-    if (!text) break;
-    out += gap + (colour && part.tint ? `\x1b[${part.tint}m${text}\x1b[39m` : text);
-    length += gap.length + text.length;
-    if (text !== part.text) break;
+    let shown;
+    if (part.lamps) shown = lampGroup(part.lamps, room);
+    else if (i === 0) shown = stateName(part, room, keep(0));
+    else shown = part.text.length + keep(i) <= room ? [{ text: part.text }] : null;
+    if (!shown) {
+      // The colours are not reached: they are still marked.
+      if (mark && i > 0 && i <= at) out += `  ${mark}`;
+      break;
+    }
+    const text = shown.map((s) => (colour && (s.tint ?? part.tint) ? `\x1b[${s.tint ?? part.tint}m${s.text}\x1b[39m` : s.text)).join('  ');
+    out += gap + text;
+    length += gap.length + shown.reduce((n, s, k) => n + s.text.length + (k ? 2 : 0), 0);
+    if (shown.partial) break;
   }
   return out;
 }
 
-function fit(part, room) {
-  if (part.text.length <= room) return part.text;
-  if (!part.lamp) return null;
-  const { word, list } = part.lamp;
-  for (let kept = list.length - 1; kept >= 1; kept -= 1) {
-    const text = `${word} ${list.slice(0, kept).join(',')} +${list.length - kept}`;
-    if (text.length <= room) return text;
-  }
+/**
+ * The state whole, or its short form, with `keep` columns left for the
+ * mark of the colours; failing that, without them (the line then ends).
+ */
+function stateName(part, room, keep) {
+  for (const text of [part.text, part.short]) if (text && text.length + keep <= room) return [{ text }];
+  for (const text of [part.text, part.short]) if (text && text.length <= room) return Object.assign([{ text }], { partial: keep > 0 });
   return null;
 }
 
-function stateWords(text, room) {
-  const words = text.split(' ');
-  while (words.length && words.join(' ').length > room) {
-    words.pop();
-    // A number is never left without its unit, nor a unit without its number.
-    while (words.length > 1 && /^([\d.]+|s)$/.test(words.at(-1))) words.pop();
+// The most lamp entries that fit, in the order RED, GREEN, YELLOW and within
+// a colour ascending, then the count of entries left out. A colour is never
+// shown after one that was left out. The count is of entries, not inputs:
+// an input lit in two colours whose second is left out is counted, so no
+// colour is ever absent without the mark.
+function lampGroup(groups, room) {
+  const total = groups.reduce((n, g) => n + g.list.length, 0);
+  for (let kept = total; kept >= 0; kept -= 1) {
+    const segments = [];
+    let left = kept;
+    for (const g of groups) {
+      if (left <= 0) break;
+      const take = g.list.slice(0, left);
+      left -= take.length;
+      segments.push({ text: `${g.word} ${take.join(',')}`, tint: g.tint });
+    }
+    if (kept < total) segments.push({ text: `+${total - kept} lit` });
+    const length = segments.reduce((n, s, k) => n + s.text.length + (k ? 2 : 0), 0);
+    if (length <= room) return Object.assign(segments, { partial: kept < total });
   }
-  return words.join(' ');
+  return null;
 }
 
 /** `key=value` pairs; a value holding a space or a quote is written as a JSON string. */

@@ -31,13 +31,13 @@ describe('the status line', () => {
   test('says what is observed, in colour words only', () => {
     assert.equal(words(model({ relay: { state: 'connecting' }, shown: false, viewers: null, source: quiet })), `RELAY CONNECTING  ${WORDS.waitingForCode}`);
     assert.equal(words(model({ viewers: 0, paused: true, challengeAgeMs: null, source: quiet })), 'WAITING FOR SOURCE  viewers 0, frames paused');
-    assert.equal(words(model({})), 'SHARING  viewers 4  inputs 12  RED 3  GREEN 5,7  packet age 0.2 s');
+    assert.equal(words(model({})), 'SHARING  RED 3  GREEN 5,7  viewers 4  inputs 12  packet age 0.2 s');
     assert.equal(words(model({ source: { ...live, packetAgeMs: 17_000, stale: 12, red: [], green: [] } })), 'SOURCE STALE  viewers 4  inputs 12, 12 stale  packet age 17 s');
-    assert.equal(words(model({ relay: { state: 'unreachable', detail: 'ECONNREFUSED', retryInMs: 4000 } })), 'RELAY UNREACHABLE  ECONNREFUSED  retry in 4.0 s  inputs 12  RED 3  GREEN 5,7  packet age 0.2 s');
-    assert.equal(words(model({ challengeAgeMs: 41_000 })), 'SHARING  viewers 4  inputs 12  RED 3  GREEN 5,7  packet age 0.2 s  no challenge for 41 s');
+    assert.equal(words(model({ relay: { state: 'unreachable', detail: 'ECONNREFUSED', retryInMs: 4000 } })), 'RELAY UNREACHABLE  ECONNREFUSED  retry in 4.0 s  RED 3  GREEN 5,7  inputs 12  packet age 0.2 s');
+    assert.equal(words(model({ challengeAgeMs: 41_000 })), 'SHARING  RED 3  GREEN 5,7  viewers 4  inputs 12  packet age 0.2 s  no challenge for 41 s');
     assert.equal(words(model({ relay: { state: 'refused', detail: 'HTTP 429', retryInMs: 2000 }, source: quiet })), 'RELAY REFUSED CONNECTION  HTTP 429  retry in 2.0 s');
-    assert.match(words(model({ relay: { state: 'accepted', noReplyMs: 3100 } })), /^RELAY NO REPLY 3\.1 s  viewers 4/);
-    assert.match(words(model({ relay: { state: 'accepted', backlogMs: 2400 } })), /^UPLINK BACKLOG 2\.4 s  viewers 4/);
+    assert.match(words(model({ relay: { state: 'accepted', noReplyMs: 3100 } })), /^RELAY NO REPLY 3\.1 s  RED 3  GREEN 5,7  viewers 4/);
+    assert.match(words(model({ relay: { state: 'accepted', backlogMs: 2400 } })), /^UPLINK BACKLOG 2\.4 s  RED 3  GREEN 5,7  viewers 4/);
     assert.equal(words(model({ prompt: 'new-code' })), `NEW CODE?  ${WORDS.confirm}  ${WORDS.newCode}`);
   });
 
@@ -61,7 +61,7 @@ describe('the status line', () => {
   test('flags who sets the tally, slow refresh, refusals and displays it cannot share', () => {
     const busy = { ...live, senders: ['192.0.2.20', '192.0.2.31'], refreshMaxMs: 2100, refused: 14, outside: 2, yellow: [9] };
     assert.equal(words(model({ source: busy })),
-      'SHARING  senders 2: 192.0.2.20, 192.0.2.31  refresh max 2.1 s  refused 14  outside 1-80: 2  viewers 4  inputs 12  RED 3  GREEN 5,7  YELLOW 9  packet age 0.2 s');
+      'SHARING  senders 2: 192.0.2.20, 192.0.2.31  refresh max 2.1 s  refused 14  outside 1-80: 2  RED 3  GREEN 5,7  YELLOW 9  viewers 4  inputs 12  packet age 0.2 s');
     assert.ok(line(describeStatus(model({ source: busy })).parts, { width: 79 }).startsWith('SHARING  senders 2: 192.0.2.20, 192.0.2.31'), 'a warning is never cut');
     assert.ok(!words(model({ source: { ...live, refreshMaxMs: 1999 } })).includes('refresh max'));
   });
@@ -73,46 +73,84 @@ describe('the status line', () => {
     assert.ok(line(parts, { width: 200, colour: true }).includes('\x1b[31mRED 1,2,3'));
   });
 
-  test('a part is shown whole or not at all; a lamp list is shortened only at a comma, with a count of what is left out', () => {
+  test('a part is shown whole or not at all; the lit colours come first and are shortened only at a comma, with a count of what is left out', () => {
     const lit = { ...live, red: [3, 7, 12], green: [], inputs: 14, packetAgeMs: 12_300 };
     const parts = describeStatus(model({ viewers: 12, source: lit })).parts;
-    assert.equal(line(parts), 'SOURCE STALE  viewers 12  inputs 14  RED 3,7,12  packet age 12 s');
-    assert.equal(line(parts, { width: 44 }), 'SOURCE STALE  viewers 12  inputs 14');
-    assert.equal(line(parts, { width: 45 }), 'SOURCE STALE  viewers 12  inputs 14  RED 3 +2');
-    assert.equal(line(parts, { width: 47 }), 'SOURCE STALE  viewers 12  inputs 14  RED 3,7,12');
-    assert.equal(line(parts, { width: 18 }), 'SOURCE STALE');
-    assert.equal(line(parts, { width: 6 }), 'SOURCE');
-    assert.equal(line(parts, { width: 5 }), '');
+    assert.equal(line(parts), 'SOURCE STALE  RED 3,7,12  viewers 12  inputs 14  packet age 12 s');
+    assert.equal(line(parts, { width: 24 }), 'SOURCE STALE  RED 3,7,12');
+    // A shortened list is never longer than the whole one: RED 3,7  +1 lit would be.
+    assert.equal(line(parts, { width: 23 }), 'SOURCE STALE  +3 lit');
+    assert.equal(line(parts, { width: 19 }), 'STALE  RED 3,7,12');
+    assert.equal(line(parts, { width: 14 }), 'STALE  +3 lit');
+    assert.equal(line(parts, { width: 12 }), 'SOURCE STALE');
+    // A state is whole or its fixed short form, never cut at a word.
+    assert.equal(line(parts, { width: 6 }), 'STALE');
+    assert.equal(line(parts, { width: 4 }), '');
     // GREEN is never shown after a RED list that is left out: that would read as nothing RED.
     const both = describeStatus(model({ viewers: 12, source: { ...lit, green: [5] } })).parts;
-    assert.equal(line(both, { width: 44 }), 'SOURCE STALE  viewers 12  inputs 14');
-    assert.equal(line(describeStatus(model({ relay: { state: 'accepted', noReplyMs: 3100 } })).parts, { width: 19 }), 'RELAY NO REPLY');
+    assert.equal(line(both, { width: 30 }), 'SOURCE STALE  RED 3,7  +2 lit');
+    assert.equal(line(both, { width: 32 }), 'SOURCE STALE  RED 3,7,12  +1 lit');
+    assert.equal(line(describeStatus(model({ relay: { state: 'accepted', noReplyMs: 3100 } })).parts, { width: 19 }), 'NO REPLY  +3 lit');
   });
 
-  test('at every width from 20 to 120 no number is cut, and the parts shown are the first ones, in order', () => {
-    const reds = [[3], [3, 7, 12], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20], [80]];
-    const relays = [{ state: 'accepted' }, { state: 'unreachable', detail: 'ECONNREFUSED', retryInMs: 4000 }, { state: 'accepted', noReplyMs: 3100 }];
-    for (const red of reds) {
-      for (const packetAgeMs of [212, 2950, 12_300]) {
-        for (const relay of relays) {
-          const parts = describeStatus(model({ relay, viewers: 12, challengeAgeMs: 41_000, source: { ...live, inputs: 14, red, green: [5, 77], packetAgeMs } })).parts;
-          const whole = line(parts);
-          for (let width = 20; width <= 120; width += 1) {
-            const cut = line(parts, { width });
-            assert.ok(cut.length <= width, `${cut.length} > ${width}`);
-            const shown = cut.split('  ');
-            for (const [i, text] of shown.entries()) {
-              const part = parts[i].text;
-              if (text === part) continue;
-              assert.equal(i, shown.length - 1, `a part after a shortened one at ${width}: ${cut}`);
-              const m = /^(RED|GREEN|YELLOW) ([\d,]+) \+(\d+)$/.exec(text);
-              assert.ok(m, `part cut at ${width}: "${text}" of "${part}"`);
-              assert.ok(part.startsWith(`${m[1]} ${m[2]},`), `${text} is not a prefix of ${part}`);
-              assert.equal(m[2].split(',').length + Number(m[3]), parts[i].text.split(' ')[1].split(',').length);
-            }
-            for (const run of cut.replace(/ \+\d+/g, '').match(/\d+(\.\d+)?/g) ?? []) assert.ok(new RegExp(`(^|[^\\d.])${run.replace('.', '\\.')}([^\\d.]|$)`).test(whole), `${run} at ${width}`);
+  test('a lit colour is never absent from the line without a mark', () => {
+    const lamps = { ...live, inputs: 14, red: [3, 7, 12], green: [5], yellow: [9] };
+    const exact = describeStatus(model({ viewers: 12, source: lamps })).parts;
+    assert.equal(line(exact, { width: 59 }), 'SHARING  RED 3,7,12  GREEN 5  YELLOW 9  viewers 12');
+    assert.equal(line(exact, { width: 30 }), 'SHARING  RED 3,7,12  +2 lit');
+    assert.equal(line(exact, { width: 20 }), 'SHARING  +5 lit');
+    const relays = [
+      { state: 'accepted' }, { state: 'accepted', noReplyMs: 3100 },
+      { state: 'unreachable', detail: 'ECONNREFUSED', retryInMs: 4000 },
+    ];
+    const sources = [lamps, { ...lamps, red: [3, 5, 7, 12] }, { ...lamps, packetAgeMs: 12_300 }];
+    for (const relay of relays) {
+      for (const source of sources) {
+        const parts = describeStatus(model({ relay, viewers: 12, source })).parts;
+        const entries = source.red.length + source.green.length + source.yellow.length;
+        for (let width = 20; width <= 120; width += 1) {
+          const cut = line(parts, { width });
+          assert.ok(cut.length <= width, `${cut.length} > ${width}`);
+          const shown = [...cut.matchAll(/(?:^|  )(RED|GREEN|YELLOW) ([\d,]+)/g)].map((m) => ({ word: m[1], list: m[2].split(',').map(Number) }));
+          const named = shown.reduce((n, g) => n + g.list.length, 0);
+          const mark = /(?:^|  )\+(\d+) lit$/.exec(cut);
+          if (named < entries) {
+            assert.ok(mark, `lit entries left out without a mark at ${width}: ${cut}`);
+            assert.equal(Number(mark[1]) + named, entries, `${cut}`);
+          } else {
+            assert.ok(!/\+\d+ lit/.test(cut), `a mark with nothing left out at ${width}: ${cut}`);
           }
+          // Each colour shown is a prefix of its list, and only after every earlier colour shown whole.
+          const order = ['RED', 'GREEN', 'YELLOW'].filter((word) => source[word.toLowerCase()].length);
+          shown.forEach((g, k) => {
+            assert.equal(g.word, order[k], `${cut}`);
+            const list = source[g.word.toLowerCase()];
+            assert.deepEqual(g.list, list.slice(0, g.list.length), `${cut}`);
+            if (k < shown.length - 1) assert.equal(g.list.length, list.length, `${cut}`);
+          });
         }
+      }
+    }
+  });
+
+  test('a state is shown whole or as its fixed short form, never cut at a word', () => {
+    const states = [
+      [model({}), 'SHARING', null],
+      [model({ source: quiet }), 'WAITING FOR SOURCE', 'NO SOURCE'],
+      [model({ source: { ...live, packetAgeMs: 12_300 } }), 'SOURCE STALE', 'STALE'],
+      [model({ relay: { state: 'accepted', noReplyMs: 4000 } }), 'RELAY NO REPLY 4.0 s', 'NO REPLY'],
+      [model({ relay: { state: 'accepted', backlogMs: 2000 } }), 'UPLINK BACKLOG 2.0 s', 'BACKLOG'],
+      [model({ relay: { state: 'connecting' }, shown: false }), 'RELAY CONNECTING', 'CONNECTING'],
+      [model({ relay: { state: 'refused', detail: 'HTTP 429', retryInMs: 2000 } }), 'RELAY REFUSED CONNECTION', 'REFUSED'],
+      [model({ relay: { state: 'unreachable', detail: 'ECONNREFUSED', retryInMs: 4000 } }), 'RELAY UNREACHABLE', 'UNREACHABLE'],
+    ];
+    for (const [m, full, short] of states) {
+      const parts = describeStatus(m).parts;
+      for (let width = 1; width <= 120; width += 1) {
+        const first = line(parts, { width }).split('  ')[0];
+        const allowed = width >= 20 ? [full, short] : [full, short, ''];
+        assert.ok(allowed.includes(first), `"${first}" at ${width} for ${full}`);
+        assert.ok(!['SOURCE', 'RELAY', 'RELAY NO', 'WAITING FOR', 'UPLINK'].includes(first), `"${first}" at ${width}`);
       }
     }
   });

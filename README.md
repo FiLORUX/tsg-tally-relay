@@ -137,10 +137,16 @@ Windows) the process id alone decides.
 ### Status
 
 The last line is redrawn; events are printed above it with their UTC time.
-Its parts are in order of importance and each is shown whole: on a narrow
-terminal the line ends before the first part that does not fit, and a lamp
-list is shortened at a comma, `+n` counting the inputs left out
-(`RED 3,7 +1`).
+Its parts are in order of importance: the state and its detail, warnings,
+the lit colours, viewers, inputs, packet age. Each is shown whole: on a
+narrow terminal the line ends before the first part that does not fit. The
+lit colours are one group, shortened at a comma in the order RED, GREEN,
+YELLOW; when any is left out the group ends with `+n lit`, the count of lamp
+entries not shown (`RED 3,7  +2 lit`), and a part ahead of the colours is
+dropped before that count. A state that does not fit whole is shown in a
+fixed short form (`STALE`, `NO SOURCE`, `NO REPLY`, `BACKLOG`, `CONNECTING`,
+`REFUSED`, `UNREACHABLE`), never cut at a word. From 20 columns every state,
+or its short form, and the count fit.
 
 | Status | Meaning |
 |---|---|
