@@ -245,8 +245,8 @@ three connection attempts and ends again.
 
 - A display's confirmation is the arrival of the packet naming it. Every
   frame carries it unchanged, so a quiet source ages out at the viewers by
-  itself. Observed against the Worker in a local runtime: RED ended 2876 ms
-  after the last datagram.
+  itself. Observed against the Worker in a local runtime, 04/12/2026: RED
+  ended 2819 ms after the last datagram.
 - Every age carries 50 ms more than measured. Linux disciplines the
   monotonic clock (NTP daemons up to 500 ppm), beyond the 200 ppm a viewer
   allows for. chrony slews faster unless limited: set `maxslewrate 500`.
