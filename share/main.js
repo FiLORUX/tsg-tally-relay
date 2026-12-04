@@ -15,7 +15,7 @@ import {
 import { Engine } from './engine.js';
 import { RelayLink, Revoker } from './link.js';
 import { isLocalAddress, listen, listeningAddresses, SourceError } from './listen.js';
-import { draw, needed } from './qr.js';
+import { draw, encode, footprint, needed } from './qr.js';
 import { describe, eventWords, LogScreen, tallyLine, TerminalScreen, WORDS } from './screen.js';
 import { TslSource } from './source.js';
 import { Mapping } from './tsl.js';
@@ -60,16 +60,66 @@ export const NO_PACKET_MS = 10_000;
 /** How long event lines are held after the code is drawn, so none scrolls it before a phone scans it. */
 export const CODE_HOLD_MS = 30_000;
 
-/** The join link and its QR code, for a terminal of `columns` by `rows`: `{lines, qr}`, `qr` true when drawn. */
-export function joinBlock(link, columns, rows, { reserve = 1 } = {}) {
+/** Columns kept between the code and the text beside it, and the least width that text is given. */
+const SIDE_GAP = 2;
+const SIDE_MIN = 24;
+
+/** `text` in lines of at most `width` characters: at spaces where it can, else hard. */
+function wrap(text, width) {
+  const out = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    let rest = word;
+    while (rest.length > width) {
+      if (line) out.push(line);
+      line = '';
+      out.push(rest.slice(0, width));
+      rest = rest.slice(width);
+    }
+    if (!line) line = rest;
+    else if (line.length + 1 + rest.length <= width) line += ` ${rest}`;
+    else {
+      out.push(line);
+      line = rest;
+    }
+  }
+  if (line) out.push(line);
+  return out;
+}
+
+/**
+ * The join link and its QR code, for a terminal of `columns` by `rows`:
+ * `{lines, qr}`, `qr` true when drawn. `reserve` rows stay free below (the
+ * status line). The link and the privacy line come first, whole, so they
+ * can be copied from the scrollback. The code takes the whole height of an
+ * 80 by 24 terminal, which scrolls those lines off as it is drawn, so the
+ * link, the privacy line and, with `keys`, the keys are repeated beside the
+ * code where the width allows.
+ */
+export function joinBlock(link, columns, rows, { reserve = 1, keys = false } = {}) {
   const out = [`Join link  ${link}`, `           ${WORDS.privacy}`];
   const qr = draw(link, { columns, rows, reserve });
-  if (qr) out.push(...qr.lines);
-  else {
+  if (!qr) {
     const need = needed(link, reserve);
     out.push(`           QR code needs ${need.columns} columns and ${need.rows} rows; this terminal has ${columns} by ${rows}.`);
+    return { lines: out, qr: false };
   }
-  return { lines: out, qr: Boolean(qr) };
+  // The last column is left empty: a line that fills it wraps early on some terminals.
+  const width = columns - footprint(encode(link, qr.level).size).columns - SIDE_GAP - 1;
+  let side = [];
+  if (width >= SIDE_MIN) {
+    side = ['Join link', ...wrap(link, width), '', ...wrap(WORDS.privacy, width)];
+    const withKeys = [...side, '', 'Keys', ...wrap(WORDS.keys, width)];
+    if (keys && withKeys.length <= qr.lines.length - 1) side = withKeys;
+    // All of it or none of it: a link cut short is worse than none beside the code.
+    if (side.length > qr.lines.length - 1) side = [];
+  }
+  // Beside the code from its second row, below the top of its quiet zone.
+  qr.lines.forEach((line, row) => {
+    const text = side[row - 1];
+    out.push(row >= 1 && text ? `${line}${' '.repeat(SIDE_GAP)}${text}` : line);
+  });
+  return { lines: out, qr: true };
 }
 
 function stoppedRefusal(path, stopped) {
@@ -272,7 +322,7 @@ async function run({ options, keepPath, env, stdout, stderr, stdin, platform, en
   let finishing = null;
   const showCode = () => {
     if (form !== 'terminal') return;
-    const block = joinBlock(derived.link, screen.columns, screen.rows);
+    const block = joinBlock(derived.link, screen.columns, screen.rows, { keys });
     screen.print(block.lines);
     if (block.qr) screen.hold(codeHoldMs);
   };

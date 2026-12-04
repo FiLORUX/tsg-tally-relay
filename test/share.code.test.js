@@ -18,6 +18,8 @@ import {
   decodeKeep, defaultKeepPath, derive, encodeKeep, isHost, KeepError, KeepInUseError, lockKeep, makeCode, processIdentity, readKeep, sameCode, updateKeep, writeKeep,
 } from '../share/code.js';
 import { EXIT, joinBlock, main } from '../share/main.js';
+import { draw, modulesOf } from '../share/qr.js';
+import { WORDS } from '../share/screen.js';
 
 const vectors = JSON.parse(await readFile(new URL('../fixtures/vectors.json', import.meta.url), 'utf8'));
 const folder = await mkdtemp(join(tmpdir(), 'tally-share-code-'));
@@ -392,6 +394,30 @@ describe('refusals before any relay connection', () => {
     assert.ok(!/QR code needs/.test(exact.stdout), '45 by 23 holds the code when no status row is kept');
     const short = await run(['--keep', path, '--show'], { tty: true, columns: 45, rows: 22 });
     assert.match(short.stdout, /QR code needs 45 columns and 23 rows; this terminal has 45 by 22\./);
+  });
+
+  test('at 80 by 24 the link, the privacy line and the keys stay on screen beside the code', async () => {
+    const { link } = await derive(makeCode('tally.thast.live', { random: fixed(18) }));
+    const plain = (text) => text.replace(/\x1b\[[0-9;]*m/g, '');
+    const block = joinBlock(link, 80, 24, { keys: true });
+    assert.equal(block.qr, true);
+    // What the terminal still shows once the block is printed: its last 23 lines, above the status row.
+    const onScreen = block.lines.slice(-23).map(plain);
+    for (const line of onScreen) assert.ok(line.length <= 79, `${line.length} columns: ${line}`);
+    const beside = onScreen.map((line) => line.slice(45 + 2).trimEnd());
+    const at = beside.indexOf('Join link');
+    assert.ok(at >= 0, 'the join link is named beside the code');
+    let joined = '';
+    for (let row = at + 1; beside[row]; row += 1) joined += beside[row];
+    assert.equal(joined, link, 'the whole link is beside the code');
+    assert.ok(beside.join(' ').replace(/\s+/g, ' ').includes(WORDS.privacy));
+    assert.ok(beside.join(' ').replace(/\s+/g, ' ').includes(WORDS.keys));
+    // The code itself is unchanged: the same modules with the text beside it.
+    assert.deepEqual(modulesOf(block.lines.slice(2).map((line) => line.slice(0, line.indexOf('\x1b[0m') + 4))), modulesOf(draw(link, { columns: 80, rows: 24 }).lines));
+    // Without keys (--show) no keys line; where the text cannot be whole, none of it.
+    assert.ok(!joinBlock(link, 80, 24).lines.map(plain).join('\n').includes(WORDS.keys));
+    const narrow = joinBlock(link, 60, 24, { keys: true }).lines.slice(2).map(plain);
+    assert.ok(narrow.every((line) => line.trimEnd().length <= 45), 'no text beside the code at 60 columns');
   });
 
   test('the join block quotes the footprint of the link, with the status row only where one is kept', async () => {
