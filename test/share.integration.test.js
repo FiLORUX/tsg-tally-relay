@@ -29,6 +29,9 @@ import { derive, readKeep } from '../share/code.js';
 import { main } from '../share/main.js';
 import { connect } from '../share/ws.js';
 
+/** These tests are not about the host's time daemon: the slew check (share/timesync.js) has its own. */
+const noSlewCheck = async () => null;
+
 const wrangler = process.env.TALLY_WRANGLER;
 const clock = () => performance.now();
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -108,6 +111,7 @@ describe('the headless sharer through the relay in a local Workers runtime', { s
     out.on('data', (d) => s.lines.push(...String(d).trim().split('\n')));
     err.on('data', (d) => s.lines.push(...String(d).trim().split('\n')));
     s.done = main({
+      timeSync: noSlewCheck,
       argv: ['--keep', keep, '--log', '--bind', '127.0.0.1', '--port', String(port), '--relay', 'relay.test'],
       env: {}, stdout: out, stderr: err, stdin: null, signals: false, control: s.control,
       endpoint: { host: '127.0.0.1', port: relayPort }, tuning: { silenceMs },

@@ -22,6 +22,9 @@ import * as screenModule from '../share/screen.js';
 import { describe as describeStatus, eventWords, line, logLine, LogScreen, TerminalScreen, WORDS } from '../share/screen.js';
 import { REFUSALS } from '../share/tsl.js';
 
+/** These tests are not about the host's time daemon: the slew check (share/timesync.js) has its own. */
+const noSlewCheck = async () => null;
+
 const quiet = { heard: false, inputs: 0, stale: 0, red: [], green: [], yellow: [], packetAgeMs: null, refused: 0, outside: 0, senders: [], refreshMaxMs: null };
 const live = { heard: true, inputs: 12, stale: 0, red: [3], green: [5, 7], yellow: [], packetAgeMs: 212, refused: 0, outside: 0, senders: ['192.0.2.20'], refreshMaxMs: 1003 };
 const model = (over) => ({ relay: { state: 'accepted' }, shown: true, prompt: null, viewers: 4, paused: false, challengeAgeMs: 12_000, source: live, ...over });
@@ -303,6 +306,7 @@ async function exitPath({ relayPort, form, end }) {
   if (form === 'terminal') Object.assign(out, { isTTY: true, columns: 80, rows: 26 });
   const control = {};
   const running = main({
+    timeSync: noSlewCheck,
     argv: ['--keep', keep, '--bind', '127.0.0.1', '--port', String(port), ...(form === 'log' ? ['--log'] : [])],
     env: {}, stdout: out, stderr: err, stdin: null, signals: false, control, endpoint: { host: '127.0.0.1', port: relayPort },
   });
@@ -485,6 +489,7 @@ describe('the join link and its QR code on a terminal', () => {
     out.on('data', (d) => (out.text += d));
     const control = {};
     const running = main({
+      timeSync: noSlewCheck,
       argv: ['--keep', keep, '--bind', '127.0.0.1', '--port', String(port)],
       env: {}, stdout: out, stderr: new PassThrough(), stdin: null, signals: false, control,
       endpoint: { host: '127.0.0.1', port: relayPort }, tuning: { codeHoldMs: 500 },
@@ -520,6 +525,7 @@ describe('the no-packet line', () => {
     out.on('data', (d) => (text += d));
     const control = {};
     const running = main({
+      timeSync: noSlewCheck,
       argv: ['--keep', keep, '--bind', '127.0.0.1', '--port', String(port), '--log'],
       env: {}, stdout: out, stderr: new PassThrough(), stdin: null, signals: false, control,
       endpoint: { host: '127.0.0.1', port: await freePort() }, tuning: { noPacketMs: 1500 },
@@ -608,6 +614,7 @@ describe('the log form', () => {
       out.on('data', (d) => (text += d));
       const control = {};
       const running = main({
+        timeSync: noSlewCheck,
         argv: ['--keep', keep, '--bind', '127.0.0.1', '--port', String(await freePort())],
         env: {}, stdout: out, stderr: new PassThrough(), stdin: null, signals: false, control, endpoint: { host: '127.0.0.1', port: await freePort() },
       });

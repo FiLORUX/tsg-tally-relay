@@ -40,9 +40,10 @@ Relay and code
 
   --version, --help
 
-Exit status: 0 stopped; 1 internal error; 2 usage or keep file; 3 source
-port; 4 code revoked or refused; 5 share taken over; 6 keep file in use by
-a running sharer; 7 relay closed the share for malformed messages.
+Exit status: 0 stopped; 1 internal error; 2 usage, keep file or chronyd's
+slew rate; 3 source port; 4 code revoked or refused; 5 share taken over;
+6 keep file in use by a running sharer; 7 relay closed the share for
+malformed messages.
 `;
 
 const FLAGS = new Set(['--swap', '--no-names', '--ephemeral', '--log', '--show', '--new-code', '--resume', '--version', '--help']);

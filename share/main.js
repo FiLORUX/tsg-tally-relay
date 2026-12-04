@@ -18,6 +18,7 @@ import { isLocalAddress, listen, listeningAddresses, SourceError } from './liste
 import { draw, encode, footprint, needed } from './qr.js';
 import { describe, eventWords, LogScreen, tallyLine, TerminalScreen, WORDS } from './screen.js';
 import { TslSource } from './source.js';
+import { chronySlew, slewRefusal } from './timesync.js';
 import { Mapping } from './tsl.js';
 import { commit, VERSION } from './version.js';
 import { connect as openSocket } from './ws.js';
@@ -137,7 +138,7 @@ const stoppedExit = (stopped) => (stopped.state === 'taken-over' ? EXIT.takenOve
 export async function main(io = {}) {
   const {
     argv = process.argv.slice(2), env = process.env, stdout = process.stdout, stderr = process.stderr, stdin = process.stdin,
-    platform = process.platform, endpoint = null, signals = true, control = null, tuning = {},
+    platform = process.platform, endpoint = null, signals = true, control = null, tuning = {}, timeSync = chronySlew,
   } = io;
   const fail = (text, status) => {
     stderr.write(`${text}\n`);
@@ -170,7 +171,7 @@ export async function main(io = {}) {
     if (error instanceof KeepError) return fail(error.message, EXIT.usage);
     throw error;
   }
-  return run({ options, keepPath, env, stdout, stderr, stdin, platform, endpoint, signals, control, tuning, fail });
+  return run({ options, keepPath, env, stdout, stderr, stdin, platform, endpoint, signals, control, tuning, timeSync, fail });
 }
 
 /** --show: the kept code's join link and QR code, to a terminal only. Never the publisher token. */
@@ -210,11 +211,15 @@ async function newCode({ options, keepPath, stdout, platform, fail }) {
   }
 }
 
-async function run({ options, keepPath, env, stdout, stderr, stdin, platform, endpoint, signals, control, tuning, fail }) {
+async function run({ options, keepPath, env, stdout, stderr, stdin, platform, endpoint, signals, control, tuning, timeSync, fail }) {
   const form = options.log || !stdout.isTTY ? 'log' : 'terminal';
   if (form === 'log' && options.ephemeral) {
     return fail('The log form never shows the join link, and --ephemeral keeps no code to show later. Drop --ephemeral; --show prints the kept code.', EXIT.usage);
   }
+  // The slew bound every published age rests on (timesync.js): checked
+  // before anything is kept or sent, and a configuration fault, so exit 2.
+  const slew = await timeSync({ platform });
+  if (slew) return fail(slewRefusal(slew), EXIT.usage);
 
   // 1. The keep file and its lock.
   let release = () => {};

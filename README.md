@@ -124,7 +124,7 @@ found 18.19.0.`); Node.js 22 or later comes from nodejs.org or NodeSource.
 
 Keys on a terminal: `N` new code, then `Y` (any other key, or 10 s, cancels);
 `C` the code again; `Ctrl-C` stop. Exit status: 0 stopped; 1 internal error;
-2 usage or keep file; 3 source port; 4 code revoked or refused; 5 share
+2 usage, keep file or chronyd's slew rate; 3 source port; 4 code revoked or refused; 5 share
 taken over; 6 keep file in use by a running sharer; 7 relay closed the share
 for malformed messages.
 
@@ -300,7 +300,14 @@ three connection attempts and ends again.
   ended 2819 ms after the last datagram.
 - Every age carries 50 ms more than measured. Linux disciplines the
   monotonic clock (NTP daemons up to 500 ppm), beyond the 200 ppm a viewer
-  allows for. chrony slews faster unless limited: set `maxslewrate 500`.
+  allows for. chronyd slews faster unless limited (83 333 ppm by default):
+  on Linux the sharer refuses to start, exit 2, while a process named
+  `chronyd` runs and its configuration file (its `-f` option, else
+  `/etc/chrony/chrony.conf` or `/etc/chrony.conf`, with the files named by
+  `include` and `confdir`) sets no `maxslewrate` of 500 or less, or cannot
+  be read. Add `maxslewrate 500` and restart chronyd. The check runs once,
+  at the start, and reads `/proc`; where that hides other users' processes
+  it finds nothing. Other time daemons and other systems are not checked.
 - A halt of the monotonic clock (suspend, a closed laptop lid) is found by
   comparing it at every read, before anything is stamped or sealed, with a
   clock that counts time asleep: the table is discarded and a new session

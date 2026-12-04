@@ -21,6 +21,9 @@ import { EXIT, joinBlock, main } from '../share/main.js';
 import { draw, modulesOf } from '../share/qr.js';
 import { WORDS } from '../share/screen.js';
 
+/** These tests are not about the host's time daemon: the slew check (share/timesync.js) has its own. */
+const noSlewCheck = async () => null;
+
 const vectors = JSON.parse(await readFile(new URL('../fixtures/vectors.json', import.meta.url), 'utf8'));
 const folder = await mkdtemp(join(tmpdir(), 'tally-share-code-'));
 after(() => rm(folder, { recursive: true, force: true }));
@@ -41,7 +44,7 @@ async function run(argv, { tty = false, columns = 80, rows = 26 } = {}) {
   out.on('data', (d) => (stdout += d));
   err.on('data', (d) => (stderr += d));
   if (tty) Object.assign(out, { isTTY: true, columns, rows });
-  const status = await main({ argv, env: {}, stdout: out, stderr: err, stdin: null, signals: false, endpoint: { host: '127.0.0.1', port: 9 } });
+  const status = await main({ timeSync: noSlewCheck, argv, env: {}, stdout: out, stderr: err, stdin: null, signals: false, endpoint: { host: '127.0.0.1', port: 9 } });
   // The streams pass their data on in a later tick.
   await new Promise((resolve) => setImmediate(resolve));
   return { status, stdout, stderr };
