@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 
 import { parseArgs, USAGE, UsageError } from './args.js';
-import { SharerClock } from './clock.js';
+import { bootClock, SharerClock } from './clock.js';
 import {
   DEFAULT_HOST, derive, ensureFolder, KeepError, lockKeep, makeCode, readKeep, sameCode, updateKeep, utc, writeKeep, defaultKeepPath,
 } from './code.js';
@@ -182,7 +182,7 @@ async function run({ options, keepPath, env, stdout, stderr, stdin, platform, en
   let retiredInMemory = [];
 
   // 2. The source port, UDP and TCP.
-  const clock = new SharerClock();
+  const clock = new SharerClock({ boot: bootClock() });
   const source = new TslSource({
     mapping: options.swap ? Mapping.swapped(options.lamp) : new Mapping({ lamp: options.lamp }),
     allowed: options.from,

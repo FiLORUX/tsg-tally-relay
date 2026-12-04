@@ -441,7 +441,7 @@ export class Engine {
     const padMs = Math.min(SETTLE_PAD_MAX_MS, SETTLE_PAD_MS + Math.ceil(lostMs / 10_000));
     // A second halt inside the period keeps the larger pad and starts the period again.
     this.#settle = { padMs: Math.max(padMs, this.#settle?.padMs ?? 0), until: null };
-    this.#onEvent({ type: 'halt', lostMs, settlePadMs: this.#settle.padMs });
+    this.#onEvent({ type: 'halt', lostMs, reference: this.#clock.reference, settlePadMs: this.#settle.padMs });
     this.#discard();
     this.#suspectUntilDrained();
     if (this.#code) this.#install();

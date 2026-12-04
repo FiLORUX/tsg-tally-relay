@@ -230,8 +230,13 @@ on this machine from the keep file's record, without contacting the relay.
   monotonic clock (NTP daemons up to 500 ppm), beyond the 200 ppm a viewer
   allows for. chrony slews faster unless limited: set `maxslewrate 500`.
 - A halt of the monotonic clock (suspend, a closed laptop lid) is found by
-  comparing it with the wall clock at every read, before anything is stamped
-  or sealed: the table is discarded and a new session begins. Not supported:
+  comparing it at every read, before anything is stamped or sealed, with a
+  clock that counts time asleep: the table is discarded and a new session
+  begins. On Linux that clock is the boot clock (`CLOCK_BOOTTIME`, read from
+  `/proc/uptime`), which a time daemon never steps. Elsewhere it is the wall
+  clock: a forward step of more than 100 ms (a manual date change, chrony
+  `makestep`) then reads as a halt and has the same effect, and a backward
+  step during a suspend can hide it. Not supported:
   hosts whose two clocks halt together, such as a paused virtual machine or
   WSL2 on a sleeping laptop (WSL2's default NAT also keeps LAN UDP out).
   Never restore a running sharer from a snapshot, or clone one: the same
