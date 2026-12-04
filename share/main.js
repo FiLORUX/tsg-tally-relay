@@ -22,7 +22,7 @@ import { Mapping } from './tsl.js';
 import { commit, VERSION } from './version.js';
 import { connect as openSocket } from './ws.js';
 
-export const EXIT = Object.freeze({ stopped: 0, internal: 1, usage: 2, source: 3, code: 4, takenOver: 5, inUse: 6 });
+export const EXIT = Object.freeze({ stopped: 0, internal: 1, usage: 2, source: 3, code: 4, takenOver: 5, inUse: 6, relayFault: 7 });
 
 const STOP_TEXT = Object.freeze({
   'taken-over': 'share taken over by another sharer of this code',
@@ -316,7 +316,7 @@ async function run({ options, keepPath, env, stdout, stderr, stdin, platform, en
         keepUpdate((k) => ({ ...k, stopped: { state: verdict.final, at: utc(new Date()), detail: verdict.detail } }))
           .finally(() => finish(status, [words, verdict.detail, STOP_TEXT[verdict.final]], { event: verdict.final, fields: { detail: verdict.detail } }));
       },
-      fault: (text) => finish(EXIT.internal, ['RELAY FAULT', text], { event: 'fault', fields: { detail: 'close 4400' } }),
+      fault: (text) => finish(EXIT.relayFault, ['RELAY FAULT', text], { event: 'fault', fields: { detail: 'close 4400' } }),
       status: () => refresh(),
     },
   });

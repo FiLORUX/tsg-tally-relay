@@ -17,7 +17,7 @@ import { PassThrough } from 'node:stream';
 import { toBase64Url } from '../protocol/bytes.js';
 import { USAGE } from '../share/args.js';
 import { derive, readKeep } from '../share/code.js';
-import { main } from '../share/main.js';
+import { EXIT, main } from '../share/main.js';
 import { describe as describeStatus, eventWords, line, logLine, TerminalScreen, WORDS } from '../share/screen.js';
 import { REFUSALS } from '../share/tsl.js';
 
@@ -236,11 +236,22 @@ async function exitPath({ relayPort, form, end }) {
 }
 
 describe('every way the sharer ends', () => {
+  test('each exit status has one meaning, named in the help and the README; a relay fault is not an internal error', async () => {
+    const readme = (await readFile(new URL('../README.md', import.meta.url), 'utf8')).replace(/\s+/g, ' ');
+    assert.equal(new Set(Object.values(EXIT)).size, Object.keys(EXIT).length);
+    assert.notEqual(EXIT.relayFault, EXIT.internal);
+    assert.match(USAGE.replace(/\s+/g, ' '), /7 relay closed the share for malformed messages/);
+    assert.match(readme, /7 relay closed the share for malformed messages/);
+    assert.match(readme, /RestartPreventExitStatus=2 4 5 7/);
+    assert.match(readme, /A third 4400 in a row ends the sharer, exit 7/);
+  });
+
   const cases = [
     ['taken over', { script: ({ close }) => setImmediate(() => close(4409)) }, 5],
     ['revoked', { script: ({ close }) => setImmediate(() => close(4410)) }, 4],
     ['refused', { status: 403 }, 4],
     ['stopped', {}, 0, 'stop'],
+    ['relay fault, a third 4400 in a row', { script: ({ close }) => setImmediate(() => close(4400)) }, 7],
   ];
   for (const form of ['log', 'terminal']) {
     for (const [name, behaviour, expected, end] of cases) {

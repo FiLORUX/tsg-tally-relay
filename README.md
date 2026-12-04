@@ -125,7 +125,8 @@ found 18.19.0.`); Node.js 22 or later comes from nodejs.org or NodeSource.
 Keys on a terminal: `N` new code, then `Y` (any other key, or 10 s, cancels);
 `C` the code again; `Ctrl-C` stop. Exit status: 0 stopped; 1 internal error;
 2 usage or keep file; 3 source port; 4 code revoked or refused; 5 share
-taken over; 6 keep file in use by a running sharer.
+taken over; 6 keep file in use by a running sharer; 7 relay closed the share
+for malformed messages.
 
 The keep file's lock, `FILE.lock`, records the process id, the boot
 (`/proc/sys/kernel/random/boot_id`) and the process's start time. A lock
@@ -145,7 +146,7 @@ list is shortened at a comma, `+n` counting the inputs left out
 |---|---|
 | `RELAY CONNECTING` | Connecting. Before the first acceptance the code is not shown |
 | `RELAY UNREACHABLE  <reason>  retry in n s` | No connection: an error code, HTTP status or close code. Retried after 0.5 s doubling to 10 s; back to 0.5 s only after a connection held 10 s |
-| `RELAY REFUSED CONNECTION  <reason>  retry in n s` | The relay's limits: HTTP 429, close 4429 or 4400. A third 4400 in a row ends the sharer, exit 1 |
+| `RELAY REFUSED CONNECTION  <reason>  retry in n s` | The relay's limits: HTTP 429, close 4429 or 4400. A third 4400 in a row ends the sharer, exit 7 |
 | `RELAY NO REPLY n s` | A ping unanswered for 2 s or more. At 5 s the socket is dropped and replaced |
 | `UPLINK BACKLOG n s` | A frame not handed to the operating system for 1 s or more |
 | `WAITING FOR SOURCE` | No packet since the start, or since a halt or stall discarded the table. With no packet accepted 10 s after the start, a line names the port and what to check |
@@ -197,7 +198,7 @@ DynamicUser=yes
 StateDirectory=thast-tally-share
 Restart=on-failure
 RestartSec=5
-RestartPreventExitStatus=2 4 5
+RestartPreventExitStatus=2 4 5 7
 
 [Install]
 WantedBy=multi-user.target
@@ -232,8 +233,10 @@ launchd (a LaunchAgent; not verified on macOS):
 </plist>
 ```
 
-launchd cannot exempt exit codes; after a final state each restart refuses
-on this machine from the keep file's record, without contacting the relay.
+launchd cannot exempt exit codes. After exit 4 or 5 each restart refuses on
+this machine from the keep file's record, without contacting the relay.
+After exit 7 nothing is recorded: each restart, 60 s apart, makes up to
+three connection attempts and ends again.
 
 ### Safety on a general-purpose computer
 
