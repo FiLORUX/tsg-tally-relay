@@ -17,6 +17,7 @@ import { frameKey, open, roomIdFor } from '../protocol/crypto.js';
 import { Viewer } from '../protocol/guard.js';
 import { SharerClock } from '../share/clock.js';
 import { AGE_PAD_MS, Engine, STALL_MS } from '../share/engine.js';
+import { describe as describeStatus, line } from '../share/screen.js';
 import { TslSource } from '../share/source.js';
 import { Mapping } from '../share/tsl.js';
 
@@ -821,5 +822,49 @@ describe('the sharer against a network that does everything it can', () => {
     }
     assert.ok(lit > 0, 'never showed red, so it proved nothing');
     t.diagnostic(`known ${(known * 100).toFixed(1)} % of the time; ${lit} instants of red checked`);
+  });
+});
+
+describe('the status word follows what the viewers show', () => {
+  /** The model as main.js builds it for the screen. */
+  function status(w) {
+    const now = w.clock.now();
+    return describeStatus({
+      relay: { state: 'accepted' }, shown: true, prompt: null, viewers: 1, paused: false, challengeAgeMs: 0,
+      source: { heard: w.source.heardAt !== null, ...w.source.stats(now) },
+    });
+  }
+
+  for (const [kind, flags] of [['header-only', 0], ['screen-control', 0x02]]) {
+    test(`a sender that goes on with ${kind} packets only: SOURCE STALE once every viewer is grey`, async () => {
+      const w = new World();
+      await w.start();
+      const red = repeating(w, { to: 2000 });
+      await w.run(2000, { inputs: [1], each: red });
+      assert.equal(status(w).state, 'SHARING');
+      let next = 2000;
+      await w.run(6000, {
+        each: () => {
+          while (w.t >= next) {
+            w.queue.push({ bytes: Uint8Array.from([4, 0, 0, flags, 0, 0]), address: '192.0.2.20' });
+            next += 200;
+          }
+        },
+      });
+      assert.equal(w.shows(1).reason, 'stale');
+      const described = status(w);
+      assert.equal(described.state, 'SOURCE STALE');
+      assert.equal(described.log.event, 'stale');
+      assert.match(line(described.parts), /packet age 0\.[0-2] s/);
+    });
+  }
+
+  test('one fresh input among stale ones is still SHARING', async () => {
+    const w = new World();
+    await w.start();
+    const one = repeating(w, { input: 1, to: 6000 });
+    const two = repeating(w, { input: 2, to: 1000 });
+    await w.run(5000, { inputs: [1, 2], each: () => { one(); two(); } });
+    assert.equal(status(w).state, 'SHARING');
   });
 });

@@ -61,7 +61,9 @@ export function describe(model) {
     } else if (!source.heard) {
       state = 'WAITING FOR SOURCE';
       event = 'waiting';
-    } else if (source.packetAgeMs >= 3000) {
+    } else if (source.packetAgeMs >= 3000 || source.stale >= source.inputs) {
+      // The state follows the inputs: header-only and screen-control
+      // packets keep the packet age low while no display is confirmed.
       state = 'SOURCE STALE';
       event = 'stale';
     } else {

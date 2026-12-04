@@ -148,8 +148,8 @@ list is shortened at a comma, `+n` counting the inputs left out
 | `RELAY NO REPLY n s` | A ping unanswered for 2 s or more. At 5 s the socket is dropped and replaced |
 | `UPLINK BACKLOG n s` | A frame not handed to the operating system for 1 s or more |
 | `WAITING FOR SOURCE` | No packet since the start. At 10 s a line names the port and what to check |
-| `SHARING` | A packet within 3 s |
-| `SOURCE STALE` | No packet for 3 s or more; viewers show NO LINK |
+| `SHARING` | A packet within 3 s, and at least one input confirmed within 3 s |
+| `SOURCE STALE` | No packet for 3 s or more, or no input confirmed within 3 s (packets that name no display 1 to 80 confirm none); viewers show NO LINK |
 | `events held n` | For 30 s after the QR code is drawn, event lines are held so that none scrolls a row of the code away; they are printed after, in order |
 | `senders 2: a, b` | More than one address sending in the last 10 s; each sets the tally |
 | `refresh max n s` | Longest interval between confirmations of one display in the last minute, shown from 2 s |
