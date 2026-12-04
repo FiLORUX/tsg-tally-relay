@@ -382,7 +382,7 @@ async function run({ options, keepPath, env, stdout, stderr, stdin, platform, en
         const status = verdict.final === 'taken-over' ? EXIT.takenOver : EXIT.code;
         const words = finalWords({ state: verdict.final, detail: verdict.detail });
         keepUpdate((k) => ({ ...k, stopped: { state: verdict.final, at: utc(new Date()), detail: verdict.detail } }))
-          .finally(() => finish(status, [words, verdict.detail], { event: verdict.final, fields: { detail: verdict.detail } }));
+          .finally(() => finish(status, [words, verdict.detail], { event: verdict.final === 'refused' ? 'code-refused' : verdict.final, fields: { detail: verdict.detail } }));
       },
       fault: (text) => finish(EXIT.relayFault, ['RELAY FAULT', text], { event: 'fault', fields: { detail: 'close 4400' } }),
       status: () => refresh(),

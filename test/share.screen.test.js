@@ -125,7 +125,7 @@ describe('the status line', () => {
   test('the log form carries the same facts as fields, and no colour', () => {
     const { log } = describeStatus(model({}));
     assert.equal(logLine(new Date('2026-12-04T19:02:14.250Z'), log.event, log.fields),
-      '2026-12-04T19:02:14Z sharing viewers=4 frames=sent challenge_age_ms=12000 inputs=12 stale=0 packet_age_ms=212 refused=0 outside=0 senders=192.0.2.20 refresh_max_ms=1003');
+      '2026-12-04T19:02:14Z sharing viewers=4 frames=sent challenge_age_ms=12000 inputs=12 stale=0 packet_age_ms=212 packets_refused=0 outside=0 senders=192.0.2.20 refresh_max_ms=1003');
   });
 
   test('a halt is worded as the two clocks were observed, not as a cause', () => {
@@ -512,5 +512,45 @@ describe('the log form', () => {
     const second = await once();
     assert.match(second, / start .* created=/);
     assert.doesNotMatch(second, /code-kept/);
+  });
+});
+
+describe('a final stop is not announced as a connection state', () => {
+  test('describe gives a final relay state no status part and no log line', () => {
+    for (const final of ['refused', 'taken-over', 'revoked', 'fault']) {
+      const described = describeStatus(model({ relay: { state: 'final', final, detail: 'HTTP 403' } }));
+      assert.deepEqual([described.parts, described.log], [[], null], final);
+    }
+  });
+
+  const stops = [
+    ['HTTP 403', { status: 403 }, 'CODE MISMATCH  HTTP 403', 'code-refused', 4],
+    ['close 4410', { script: ({ close }) => setImmediate(() => close(4410)) }, 'CODE REVOKED  close 4410', 'revoked', 4],
+    ['close 4409', { script: ({ close }) => setImmediate(() => close(4409)) }, 'SHARE TAKEN OVER  close 4409', 'taken-over', 5],
+    ['a third close 4400', { script: ({ close }) => setImmediate(() => close(4400)) }, null, 'fault', 7],
+  ];
+  for (const [name, behaviour, lastLine, event, exit] of stops) {
+    test(`${name}: the log form writes the final line once, never as unreachable`, async () => {
+      const result = await exitPath({ relayPort: await relay(behaviour), form: 'log' });
+      const lines = result.stdout.trim().split('\n');
+      assert.equal(result.status, exit);
+      assert.match(lines.at(-1), new RegExp(`^\\S+ ${event} detail="?${name.replace('a third ', '')}"? exit=${exit}$`));
+      // Every attempt was answered, so no line may say the relay was unreachable.
+      assert.ok(!lines.some((l) => /^\S+ unreachable /.test(l)), lines.join('\n'));
+    });
+    test(`${name}: the terminal form never draws RELAY UNREACHABLE`, async () => {
+      const result = await exitPath({ relayPort: await relay(behaviour), form: 'terminal' });
+      assert.doesNotMatch(result.stdout, /RELAY UNREACHABLE/);
+      // eslint-disable-next-line no-control-regex
+      const plain = result.stdout.replace(/\x1b\[[0-9;]*m|\x1b\[2K/g, '').split(/[\r\n]/).filter(Boolean);
+      if (lastLine) assert.equal(plain.at(-1), lastLine);
+    });
+  }
+
+  test('one word, one meaning in the log: a refused code, a refused packet, a refused connection, a count of packets', () => {
+    assert.equal(eventWords({ type: 'refused', address: '192.0.2.40', reason: 'tsl31', count: 1 }).event, 'packet-refused');
+    assert.equal(describeStatus(model({ relay: { state: 'refused', detail: 'HTTP 429', retryInMs: 2000 } })).log.event, 'refused');
+    const fields = describeStatus(model({})).log.fields;
+    assert.ok('packets_refused' in fields && !('refused' in fields));
   });
 });

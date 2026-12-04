@@ -50,6 +50,9 @@ function logTime(date) {
  */
 export function describe(model) {
   const { relay, source } = model;
+  // A final state is not a connection state: the stop is recorded and said
+  // once, by the final line. Until it is written, nothing is claimed.
+  if (relay.state === 'final') return { state: null, parts: [], log: null };
   if (model.prompt === 'new-code') {
     // All three parts are head: the count of events held follows the whole
     // prompt, so the width cuts the count and never the consequence.
@@ -136,7 +139,7 @@ export function describe(model) {
     inputs: source.inputs,
     stale: source.stale,
     packet_age_ms: source.packetAgeMs === null ? '-' : Math.round(source.packetAgeMs),
-    refused: source.refused,
+    packets_refused: source.refused,
     outside: source.outside,
     senders: source.senders.length ? source.senders.join(',') : '-',
     refresh_max_ms: source.refreshMaxMs === null ? '-' : Math.round(source.refreshMaxMs),
@@ -213,7 +216,7 @@ export function eventWords(event) {
     case 'refused':
       return {
         text: `refused from ${event.address}: ${REFUSALS[event.reason]}${event.count > 1 ? ` (${event.count} so far)` : ''}`,
-        event: 'refused',
+        event: 'packet-refused',
         fields: { address: event.address, reason: event.reason, count: event.count },
       };
     case 'halt':
