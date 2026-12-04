@@ -166,6 +166,7 @@ async function run({ options, keepPath, env, stdout, stderr, stdin, platform, en
   // 1. The keep file and its lock.
   let release = () => {};
   let keep;
+  let firstStart = false;
   try {
     if (keepPath) {
       if (!options.keep) await ensureFolder(keepPath);
@@ -180,6 +181,7 @@ async function run({ options, keepPath, env, stdout, stderr, stdin, platform, en
       }
       if (!keep) {
         keep = { code: makeCode(options.relay ?? DEFAULT_HOST), retired: [], stopped: null };
+        firstStart = true;
         await writeKeep(keepPath, keep);
       } else if (keep.stopped) {
         keep = { ...keep, stopped: null };
@@ -251,8 +253,10 @@ async function run({ options, keepPath, env, stdout, stderr, stdin, platform, en
     screen.write(new Date(), 'start', {
       version: VERSION, commit: sha ?? '-', node: process.versions.node, port: options.port, addresses: addresses.join(',') || '-',
       from: options.from ? [...options.from].join(',') : '-', lamp: options.lamp, swap: options.swap ? 1 : 0, names: options.names ? 1 : 0,
-      relay: current.host, keep: keepPath,
+      relay: current.host, keep: keepPath, created: current.created.slice(0, 10),
     });
+    // The log form never shows the code: a new one says where it is.
+    if (firstStart) say({ type: 'code-kept' });
   }
   for (const address of addresses) if (!isLocalAddress(address)) say({ type: 'public', address, port: options.port });
 

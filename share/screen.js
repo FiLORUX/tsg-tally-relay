@@ -224,6 +224,8 @@ export function eventWords(event) {
         event: 'public-address',
         fields: { address: event.address, port: event.port },
       };
+    case 'code-kept':
+      return { text: 'code kept; --show prints the join link on a terminal', event: 'code-kept', fields: { show: '--show prints the join link on a terminal' } };
     case 'new-code':
       return { text: 'new code; the old one is revoked once the relay is reached', event: 'new-code', fields: {} };
     default:
@@ -313,6 +315,7 @@ export class LogScreen {
   #out;
   #last = null;
   #lastAt = 0;
+  #lastEvent = null;
 
   constructor(out) {
     this.#out = out;
@@ -333,10 +336,14 @@ export class LogScreen {
   status(described, date, nowMs) {
     if (!described.log) return;
     const { event, fields } = described.log;
+    // A retry after a failure would double every failure line. The attempt
+    // ends within the socket's connect timeout in a state that is written.
+    if (event === 'connecting' && (this.#lastEvent === 'unreachable' || this.#lastEvent === 'refused')) return;
     const key = [event, fields.viewers, fields.frames, fields.inputs, fields.senders, fields.detail].join('|');
     if (key === this.#last && nowMs - this.#lastAt < 60_000) return;
     this.#last = key;
     this.#lastAt = nowMs;
+    this.#lastEvent = event;
     this.write(date, event, fields);
   }
 }

@@ -18,7 +18,7 @@ import { toBase64Url } from '../protocol/bytes.js';
 import { USAGE } from '../share/args.js';
 import { derive, readKeep } from '../share/code.js';
 import { EXIT, main } from '../share/main.js';
-import { describe as describeStatus, eventWords, line, logLine, TerminalScreen, WORDS } from '../share/screen.js';
+import { describe as describeStatus, eventWords, line, logLine, LogScreen, TerminalScreen, WORDS } from '../share/screen.js';
 import { REFUSALS } from '../share/tsl.js';
 
 const quiet = { heard: false, inputs: 0, stale: 0, red: [], green: [], yellow: [], packetAgeMs: null, refused: 0, outside: 0, senders: [], refreshMaxMs: null };
@@ -421,5 +421,55 @@ describe('the no-packet line', () => {
   test('with no packet at all the line is written, once', async () => {
     const text = await hintRun({ send: false });
     assert.equal(text.match(/ no-packet port=/g)?.length, 1);
+  });
+});
+
+describe('the log form', () => {
+  /** A LogScreen fed `states` ([seconds, relay state]); the events it wrote, with their seconds. */
+  function written(states) {
+    const out = new PassThrough();
+    let text = '';
+    out.on('data', (d) => (text += d));
+    const screen = new LogScreen(out);
+    for (const [second, relay] of states) {
+      screen.status(describeStatus(model({ relay, viewers: null, source: quiet })), new Date(Date.UTC(2026, 11, 4, 19, 0, second)), second * 1000);
+    }
+    return text.trim().split('\n').map((l) => l.split(' ').slice(0, 2).join(' '));
+  }
+
+  test('writes one line per failed attempt, not two, and the failure again once a minute', () => {
+    const states = [];
+    for (let second = 0; second < 120; second += 10) states.push([second, { state: 'connecting' }], [second, { state: 'unreachable', detail: 'ENOTFOUND', retryInMs: 10_000 }]);
+    assert.deepEqual(written(states), ['2026-12-04T19:00:00Z connecting', '2026-12-04T19:00:00Z unreachable', '2026-12-04T19:01:00Z unreachable']);
+  });
+
+  test('still writes a new detail, a refusal, and the connecting line after a success', () => {
+    assert.deepEqual(written([
+      [0, { state: 'unreachable', detail: 'ENOTFOUND' }], [1, { state: 'connecting' }], [2, { state: 'unreachable', detail: 'ETIMEDOUT' }],
+      [3, { state: 'refused', detail: 'HTTP 429' }], [4, { state: 'accepted' }], [5, { state: 'connecting' }],
+    ]).map((l) => l.split(' ')[1]), ['unreachable', 'unreachable', 'refused', 'waiting', 'connecting']);
+  });
+
+  test('names the keep file, its created date and --show on the first start of a new code only', async () => {
+    const keep = join(folder, `code-log-${Math.random().toString(16).slice(2)}.json`);
+    const once = async () => {
+      const out = new PassThrough();
+      let text = '';
+      out.on('data', (d) => (text += d));
+      const control = {};
+      const running = main({
+        argv: ['--keep', keep, '--bind', '127.0.0.1', '--port', String(await freePort())],
+        env: {}, stdout: out, stderr: new PassThrough(), stdin: null, signals: false, control, endpoint: { host: '127.0.0.1', port: await freePort() },
+      });
+      await new Promise((r) => setTimeout(r, 200));
+      control.stop();
+      await running;
+      return text;
+    };
+    const first = await once();
+    assert.match(first, / start .* keep=\S+ created=\d{4}-\d{2}-\d{2}\n.* code-kept show="--show prints the join link on a terminal"\n/);
+    const second = await once();
+    assert.match(second, / start .* created=/);
+    assert.doesNotMatch(second, /code-kept/);
   });
 });

@@ -168,8 +168,11 @@ list is shortened at a comma, `+n` counting the inputs left out
 A log line: `2026-12-04T19:02:14Z sharing viewers=4 frames=sent
 challenge_age_ms=12000 inputs=12 stale=0 packet_age_ms=212 refused=0
 outside=0 senders=192.0.2.20 refresh_max_ms=1003`. The log form holds no join
-link, lamp, camera name or secret; the first line holds the version and
-commit.
+link, lamp, camera name or secret; the first line holds the version, the
+commit, the keep file and the code's created date, and on the first start of
+a new code a `code-kept` line says that `--show` prints the join link on a
+terminal. During a relay outage each failed attempt writes one line, and the
+same failure again once a minute.
 
 ### Sender and network
 
