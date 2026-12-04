@@ -156,7 +156,7 @@ export class Deframer {
  * RED and which GREEN: by default any tally, TSL red for RED, TSL green for
  * GREEN; the two can be swapped for a sender wired the other way. Amber is
  * the third tally colour, YELLOW, whatever the swap, and never lights RED or
- * GREEN (the owner's tally model, as in the app).
+ * GREEN, as in the app.
  */
 export class Mapping {
   constructor({ lamp = 'any', red = COLOUR.red, green = COLOUR.green } = {}) {

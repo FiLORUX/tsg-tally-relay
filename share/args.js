@@ -22,7 +22,7 @@ Source
   --bind ADDRESS      listen on this IPv4 address only (default: every address)
   --from ADDRESS,...  take packets from these senders only
   --lamp any|left|text|right
-                      the TSL tally read (default any)
+                      TSL 5.0 tally field read: LH, text, RH, or any of the three (default any)
   --swap              TSL green lights RED, TSL red lights GREEN
   --no-names          share no camera names
 

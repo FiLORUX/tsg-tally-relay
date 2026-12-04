@@ -25,6 +25,14 @@ export function seconds(ms) {
   return ms < 10_000 ? `${(Math.max(0, ms) / 1000).toFixed(1)} s` : `${Math.round(ms / 1000)} s`;
 }
 
+const FIELDS = Object.freeze({ any: 'LH, text or RH', left: 'LH', text: 'text', right: 'RH' });
+
+/** The header line naming the TSL 5.0 tally fields read and the colour each TSL lamp lights. */
+export function tallyLine({ lamp, swap, names }) {
+  const [red, green] = swap ? ['green', 'red'] : ['red', 'green'];
+  return `Tally      ${FIELDS[lamp]}; TSL ${red} RED, ${green} GREEN, amber YELLOW${names ? '' : '; names not shared'}`;
+}
+
 /** UTC to the second: `19:02:14Z`. */
 export function clockTime(date) {
   return `${date.toISOString().slice(11, 19)}Z`;

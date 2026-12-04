@@ -18,6 +18,7 @@ import { toBase64Url } from '../protocol/bytes.js';
 import { USAGE } from '../share/args.js';
 import { derive, readKeep } from '../share/code.js';
 import { EXIT, main } from '../share/main.js';
+import * as screenModule from '../share/screen.js';
 import { describe as describeStatus, eventWords, line, logLine, LogScreen, TerminalScreen, WORDS } from '../share/screen.js';
 import { REFUSALS } from '../share/tsl.js';
 
@@ -147,6 +148,21 @@ describe('the status line', () => {
       // An imperative opens a clause: at the start, or after a semicolon or a colon.
       assert.doesNotMatch(text, /(^|[;:]\s*)(check|use|scan|retry|restart|allow|open|set|add|remove|run|press|stop)\b/i, text);
     }
+  });
+
+  test('the tally header and --lamp name the TSL 5.0 fields read; no insider word in the public tree', async () => {
+    const { tallyLine } = screenModule;
+    assert.equal(typeof tallyLine, 'function', 'no tallyLine');
+    assert.equal(tallyLine({ lamp: 'any', swap: false, names: true }), 'Tally      LH, text or RH; TSL red RED, green GREEN, amber YELLOW');
+    assert.equal(tallyLine({ lamp: 'left', swap: true, names: false }), 'Tally      LH; TSL green RED, red GREEN, amber YELLOW; names not shared');
+    assert.match(tallyLine({ lamp: 'text', swap: false, names: true }), /^Tally {6}text; /);
+    assert.match(tallyLine({ lamp: 'right', swap: false, names: true }), /^Tally {6}RH; /);
+    assert.match(USAGE, /TSL 5\.0 tally field read: LH, text, RH, or any of the three \(default any\)/);
+    assert.doesNotMatch(USAGE, /the TSL tally read/);
+    const tsl = await readFile(new URL('../share/tsl.js', import.meta.url), 'utf8');
+    const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8');
+    assert.doesNotMatch(tsl, /the owner's/);
+    assert.doesNotMatch(readme, /The TSL tally read/);
   });
 
   test('no word for a bus: tally is RED, GREEN and YELLOW', () => {

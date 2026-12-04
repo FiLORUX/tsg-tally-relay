@@ -16,7 +16,7 @@ import { Engine } from './engine.js';
 import { RelayLink, Revoker } from './link.js';
 import { isLocalAddress, listen, listeningAddresses, SourceError } from './listen.js';
 import { draw } from './qr.js';
-import { describe, eventWords, LogScreen, TerminalScreen, WORDS } from './screen.js';
+import { describe, eventWords, LogScreen, tallyLine, TerminalScreen, WORDS } from './screen.js';
 import { TslSource } from './source.js';
 import { Mapping } from './tsl.js';
 import { commit, VERSION } from './version.js';
@@ -239,10 +239,9 @@ async function run({ options, keepPath, env, stdout, stderr, stdin, platform, en
   if (form === 'terminal') {
     let sourceLine = `Source     TSL UMD 5.0, UDP and TCP port ${options.port}, ${addresses.length ? addresses.join(', ') : 'no external IPv4 address'}`;
     if (options.from) sourceLine += `; from ${[...options.from].join(', ')} only`;
-    const lamp = options.lamp === 'any' ? 'any tally' : `${options.lamp} tally`;
     const lines = [
       sourceLine,
-      `Tally      ${lamp}; TSL ${options.swap ? 'green' : 'red'} lights RED, TSL ${options.swap ? 'red' : 'green'} GREEN, amber YELLOW${options.names ? '' : '; names not shared'}`,
+      tallyLine(options),
       `Relay      ${current.host}`,
       keepPath ? `Code       kept in ${keepPath}, created ${current.created.slice(0, 10)}` : 'Code       in memory, ends with this process',
     ];

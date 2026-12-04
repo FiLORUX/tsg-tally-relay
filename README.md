@@ -111,7 +111,7 @@ found 18.19.0.`); Node.js 22 or later comes from nodejs.org or NodeSource.
 | `--port N` | UDP and TCP port for TSL UMD 5.0; default 8900 |
 | `--bind ADDRESS` | Listen on this IPv4 address only; default every address |
 | `--from ADDRESS,...` | Take packets from these senders only. UDP does not authenticate a sender address: this keeps out mistakes, not an attacker |
-| `--lamp any\|left\|text\|right` | The TSL tally read; default any |
+| `--lamp any\|left\|text\|right` | TSL 5.0 tally field read: `left` is LH, `text` is text, `right` is RH, `any` is any of the three; default any |
 | `--swap` | TSL green lights RED, TSL red lights GREEN; amber is YELLOW either way |
 | `--no-names` | Share no camera names |
 | `--relay HOST` | Relay host; default `tally.thast.live`. A kept code is bound to its host |
