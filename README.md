@@ -162,7 +162,7 @@ list is shortened at a comma, `+n` counting the inputs left out
 | `RED 3  GREEN 5,7  YELLOW 9` | Inputs lit, fresh ones only |
 | `packet age n s` | Since the last valid packet |
 | `no challenge for n s` | Viewers reported, none challenging for over 35 s |
-| `SHARE TAKEN OVER`, `CODE REVOKED`, `CODE REFUSED` | Final. The keep file records it; a restart refuses (exit 5 or 4) until `--resume` or `--new-code` |
+| `SHARE TAKEN OVER`, `CODE REVOKED`, `INVALID CODE` (HTTP 400, 401), `CODE MISMATCH` (HTTP 403, close 4403) | Final, in the app's words. The keep file records it; a restart refuses (exit 5 or 4) until `--resume` or `--new-code` |
 | `SOURCE FAILED  UDP port 8900: in use` | Exit 3, before the relay is contacted |
 
 A log line: `2026-12-04T19:02:14Z sharing viewers=4 frames=sent

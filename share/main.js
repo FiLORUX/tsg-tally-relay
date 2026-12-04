@@ -24,11 +24,21 @@ import { connect as openSocket } from './ws.js';
 
 export const EXIT = Object.freeze({ stopped: 0, internal: 1, usage: 2, source: 3, code: 4, takenOver: 5, inUse: 6, relayFault: 7 });
 
-const STOP_TEXT = Object.freeze({
-  'taken-over': 'share taken over by another sharer of this code',
-  revoked: 'code revoked',
-  refused: 'code refused by the relay',
-});
+/**
+ * The final states in the app's words (RelaySockets.swift, RelayRefusal):
+ * the keep file records `refused` for all four codes, and the words come
+ * from the status or close code it carries.
+ */
+function finalWords({ state, detail }) {
+  if (state === 'taken-over') return 'SHARE TAKEN OVER';
+  if (state === 'revoked') return 'CODE REVOKED';
+  return /^HTTP 40[01]$/.test(detail) ? 'INVALID CODE' : 'CODE MISMATCH';
+}
+
+/** A recorded stop, for the restart refusal and --show. */
+function stopText(stopped) {
+  return stopped.state === 'taken-over' ? 'share taken over by another sharer of this code' : finalWords(stopped).toLowerCase();
+}
 
 /** What must be undone on every way out, a crash included: the terminal mode, the lock. */
 const cleanups = new Set();
@@ -62,7 +72,7 @@ export function joinBlock(link, columns, rows) {
 function stoppedRefusal(path, stopped) {
   const detail = stopped.detail ? ` (${stopped.detail})` : '';
   const way = stopped.state === 'revoked' ? '--new-code makes a new code.' : '--resume shares this code again; --new-code makes a new one.';
-  return `${path}: ${STOP_TEXT[stopped.state]}${detail} at ${stopped.at}. ${way}`;
+  return `${path}: ${stopText(stopped)}${detail} at ${stopped.at}. ${way}`;
 }
 
 const stoppedExit = (stopped) => (stopped.state === 'taken-over' ? EXIT.takenOver : EXIT.code);
@@ -118,7 +128,7 @@ async function show({ keepPath, stdout, platform, fail }) {
   const { link } = await derive(keep.code);
   const { lines } = joinBlock(link, stdout.columns || 80, (stdout.rows || 24) + 1);
   lines.push(`Code       ${keepPath}, created ${keep.code.created.slice(0, 10)}`);
-  if (keep.stopped) lines.push(`Stopped    ${STOP_TEXT[keep.stopped.state]} at ${keep.stopped.at}`);
+  if (keep.stopped) lines.push(`Stopped    ${stopText(keep.stopped)}${keep.stopped.detail ? ` (${keep.stopped.detail})` : ''} at ${keep.stopped.at}`);
   stdout.write(`${lines.join('\n')}\n`);
   return EXIT.stopped;
 }
@@ -312,9 +322,9 @@ async function run({ options, keepPath, env, stdout, stderr, stdin, platform, en
       },
       final: (verdict) => {
         const status = verdict.final === 'taken-over' ? EXIT.takenOver : EXIT.code;
-        const words = { 'taken-over': 'SHARE TAKEN OVER', revoked: 'CODE REVOKED', refused: 'CODE REFUSED' }[verdict.final];
+        const words = finalWords({ state: verdict.final, detail: verdict.detail });
         keepUpdate((k) => ({ ...k, stopped: { state: verdict.final, at: utc(new Date()), detail: verdict.detail } }))
-          .finally(() => finish(status, [words, verdict.detail, STOP_TEXT[verdict.final]], { event: verdict.final, fields: { detail: verdict.detail } }));
+          .finally(() => finish(status, [words, verdict.detail], { event: verdict.final, fields: { detail: verdict.detail } }));
       },
       fault: (text) => finish(EXIT.relayFault, ['RELAY FAULT', text], { event: 'fault', fields: { detail: 'close 4400' } }),
       status: () => refresh(),

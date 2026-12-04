@@ -241,6 +241,32 @@ async function exitPath({ relayPort, form, end }) {
   return { status, stdout, stderr, code, derived };
 }
 
+describe('the final status line', () => {
+  const finals = [
+    [{ status: 400 }, 'INVALID CODE  HTTP 400'],
+    [{ status: 401 }, 'INVALID CODE  HTTP 401'],
+    [{ status: 403 }, 'CODE MISMATCH  HTTP 403'],
+    [{ script: ({ close }) => setImmediate(() => close(4403)) }, 'CODE MISMATCH  close 4403'],
+    [{ status: 410 }, 'CODE REVOKED  HTTP 410'],
+    [{ script: ({ close }) => setImmediate(() => close(4409)) }, 'SHARE TAKEN OVER  close 4409'],
+  ];
+  for (const [behaviour, expected] of finals) {
+    test(`${expected}: the app's words, said once`, async () => {
+      const relayPort = await relay(behaviour);
+      const result = await exitPath({ relayPort, form: 'terminal' });
+      // eslint-disable-next-line no-control-regex
+      const plain = result.stdout.replace(/\x1b\[[0-9;]*m|\x1b\[2K/g, '').split(/[\r\n]/).filter(Boolean);
+      assert.equal(plain.at(-1), expected);
+      assert.doesNotMatch(plain.at(-1), /code refused|by the relay|share taken over by/i);
+    });
+  }
+
+  test('the keep file still records refused, so --resume works as before', async () => {
+    const result = await exitPath({ relayPort: await relay({ status: 403 }), form: 'log' });
+    assert.equal(result.status, 4);
+  });
+});
+
 describe('every way the sharer ends', () => {
   test('each exit status has one meaning, named in the help and the README; a relay fault is not an internal error', async () => {
     const readme = (await readFile(new URL('../README.md', import.meta.url), 'utf8')).replace(/\s+/g, ' ');
