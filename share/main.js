@@ -399,8 +399,10 @@ async function run({ options, keepPath, env, stdout, stderr, stdin, platform, en
     on: {
       revoked: (code) => {
         retiredInMemory = retiredInMemory.filter((r) => !sameCode(r, code));
-        keepUpdate((k) => ({ ...k, retired: k.retired.filter((r) => !sameCode(r, code)) })).catch(report);
-        say({ type: 'revoked', created: code.created });
+        // Said once the keep file no longer lists it, so the line and the file agree.
+        keepUpdate((k) => ({ ...k, retired: k.retired.filter((r) => !sameCode(r, code)) }))
+          .then(() => say({ type: 'revoked', created: code.created }))
+          .catch(report);
       },
       pending: (code, detail) => {
         const key = code.created + code.host;
