@@ -1,4 +1,4 @@
-// The join code as a QR code in a terminal. The encoder is Project Nayuki's
+// The join link as a QR code in a terminal. The encoder is Project Nayuki's
 // QR Code generator, version 1.5.0, vendored byte for byte (vendor/, MIT, its
 // licence in its header): Node has no generator, and one written here would
 // have only that library to be tested against. It is a script, not a module,

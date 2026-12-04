@@ -285,6 +285,11 @@ export const processIdentity = Object.freeze({
  */
 const START_SLACK_MS = 2000;
 
+/*
+ * Keep-file faults read '<path>: <fault>', a fragment without a full stop;
+ * a text of more than one sentence ends with one.
+ */
+
 /** `PID BOOT START`, `-` for what cannot be read; a lock of the earlier form holds the id alone. */
 function parseLock(text) {
   const [pid, boot, start] = text.trim().split(/\s+/);

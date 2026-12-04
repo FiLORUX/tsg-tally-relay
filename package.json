@@ -3,7 +3,7 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "The Thåst Tally relay: a Cloudflare Worker that passes end-to-end encrypted tally from a sharing device to the devices that scanned its code.",
+  "description": "The Thåst Tally relay: a Cloudflare Worker that passes end-to-end encrypted tally from a sharing device to the devices that open its join link.",
   "engines": {
     "node": ">=22"
   },

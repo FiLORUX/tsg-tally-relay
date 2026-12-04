@@ -1,6 +1,6 @@
 // What the sharer prints, in two forms. On a terminal: a few header lines,
 // event lines appended above one status line that is redrawn and cut to the
-// width, and the join code once the relay has accepted the share. In log
+// width, and the join link and its QR code once the relay has accepted the share. In log
 // form (--log, or output not to a terminal): one line per event and per
 // change of state, viewers, inputs or senders, and one a minute. Nothing in
 // either form names a camera, and the log form never holds the join link,
@@ -11,7 +11,7 @@ import { REFUSALS } from './tsl.js';
 
 export const WORDS = Object.freeze({
   waitingForCode: 'Code shown once the relay accepts the share.',
-  privacy: 'End-to-end encrypted; key in the join code only. The code grants view access.',
+  privacy: 'End-to-end encrypted; key in the join link only. The link grants view access.',
   newCode: 'old code revoked, its viewers disconnected',
   confirm: 'Y confirms',
   keys: 'N new code, C show code, Ctrl-C stop',
@@ -265,7 +265,7 @@ export function eventWords(event) {
       // suspend and, where the reference is the wall clock, a forward step of
       // it read the same, and are handled the same.
       return {
-        text: `monotonic clock ${seconds(event.lostMs)} behind ${event.reference ?? 'wall'} clock: table discarded, TCP connections closed, new session; ages ${seconds(event.settlePadMs ?? 0)} longer for 240 s`,
+        text: `monotonic clock ${seconds(event.lostMs)} behind ${event.reference ?? 'wall'} clock: table discarded, TCP connections closed, new session; ages padded ${seconds(event.settlePadMs ?? 0)} for 240 s`,
         event: 'clock-behind',
         fields: { behind_ms: Math.round(event.lostMs), reference: event.reference ?? 'wall', settle_pad_ms: event.settlePadMs ?? 0 },
       };
@@ -276,7 +276,7 @@ export function eventWords(event) {
         fields: { gap_ms: Math.round(event.gapMs) },
       };
     case 'drained':
-      return { text: `receive queue empty; ${event.dropped} packets dropped`, event: 'drained', fields: { dropped: event.dropped } };
+      return { text: `receive queue empty; ${event.dropped} ${event.dropped === 1 ? 'packet' : 'packets'} dropped`, event: 'drained', fields: { dropped: event.dropped } };
     case 'revoked':
       return { text: 'old code revoked', event: 'old-code-revoked', fields: { created: event.created } };
     case 'revocation-pending':
@@ -303,7 +303,7 @@ export function eventWords(event) {
 }
 
 /**
- * The terminal form. `out` is a TTY stream. While a join code is on screen
+ * The terminal form. `out` is a TTY stream. While a QR code is on screen
  * (`hold`), event lines are held and counted on the status line: the code
  * can fill the window, and each line printed under it would scroll away a
  * row of it, its quiet zone first and then its finder patterns.

@@ -1,7 +1,7 @@
 # Thåst Tally relay
 
 A Cloudflare Worker that passes tally from a sharing device to the devices
-that scanned its code. Frames are encrypted end to end; the relay holds no
+that open its join link. Frames are encrypted end to end; the relay holds no
 key and stores no content.
 
 Version 1 of the protocol is defined here by `protocol/` (the reference
@@ -305,11 +305,12 @@ lamps and names; a line names any public address the sharer listens on.
 ### Not included
 
 No ATEM source. No proxy, no IPv6 listener, no TLS exception (it refuses to
-start with `NODE_TLS_REJECT_UNAUTHORIZED=0`). The tests have run on Node.js
-24.22 and 26.13. Not verified: macOS, Windows, Node.js 22, npx from GitHub
-(run from a local copy of this tree only), a phone scanning the terminal's code (decoded by an
-independent decoder only), the Linux console's rendering of the code (SGR
-38;5;16 and 48;5;231, U+2580), a real suspend.
+start with `NODE_TLS_REJECT_UNAUTHORIZED=0`). The tests last ran on Node.js
+26.13 (04/12/2026); an earlier round also ran them on 24.22. Not verified:
+macOS, Windows, Node.js 22, npx from GitHub (run from a local copy of this
+tree only), a phone scanning the terminal's code (decoded by an independent
+decoder only), the Linux console's rendering of the code (SGR 38;5;16 and
+48;5;231, U+2580), a real suspend.
 
 ### Third-party code
 

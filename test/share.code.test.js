@@ -432,7 +432,7 @@ describe('refusals before any relay connection', () => {
   test('the log form refuses a code kept in memory only, since it would never be shown', async () => {
     const result = await run(['--ephemeral', '--log']);
     assert.equal(result.status, 2);
-    assert.match(result.stderr, /never shows the join code/);
+    assert.match(result.stderr, /never shows the join link/);
   });
 });
 

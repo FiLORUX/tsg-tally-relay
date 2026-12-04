@@ -213,7 +213,7 @@ async function newCode({ options, keepPath, stdout, platform, fail }) {
 async function run({ options, keepPath, env, stdout, stderr, stdin, platform, endpoint, signals, control, tuning, fail }) {
   const form = options.log || !stdout.isTTY ? 'log' : 'terminal';
   if (form === 'log' && options.ephemeral) {
-    return fail('The log form never shows the join code, and --ephemeral keeps none to show later. Drop --ephemeral; --show prints the kept code.', EXIT.usage);
+    return fail('The log form never shows the join link, and --ephemeral keeps no code to show later. Drop --ephemeral; --show prints the kept code.', EXIT.usage);
   }
 
   // 1. The keep file and its lock.
@@ -226,7 +226,7 @@ async function run({ options, keepPath, env, stdout, stderr, stdin, platform, en
       release = await lockKeep(keepPath);
       keep = await readKeep(keepPath, { platform });
       if (keep && options.relay && options.relay !== keep.code.host) {
-        throw new KeepError(`${keepPath}: holds a code for ${keep.code.host}; --relay names ${options.relay}. --new-code --relay ${options.relay} replaces it`);
+        throw new KeepError(`${keepPath}: holds a code for ${keep.code.host}; --relay names ${options.relay}. --new-code --relay ${options.relay} replaces it.`);
       }
       if (keep?.stopped && !options.resume) {
         release();

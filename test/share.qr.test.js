@@ -1,4 +1,4 @@
-// The join code as drawn on a terminal: the vendored encoder is the one
+// The join link as a QR code on a terminal: the vendored encoder is the one
 // pinned, and what is drawn is exactly its modules with a quiet zone.
 
 import assert from 'node:assert/strict';

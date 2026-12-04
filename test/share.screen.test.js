@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createSocket } from 'node:dgram';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -168,7 +168,7 @@ describe('the status line', () => {
 
   test('a halt is worded as the two clocks were observed, not as a cause', () => {
     const halt = { type: 'halt', lostMs: 1000, reference: 'wall', settlePadMs: 1001 };
-    assert.equal(eventWords(halt).text, 'monotonic clock 1.0 s behind wall clock: table discarded, TCP connections closed, new session; ages 1.0 s longer for 240 s');
+    assert.equal(eventWords(halt).text, 'monotonic clock 1.0 s behind wall clock: table discarded, TCP connections closed, new session; ages padded 1.0 s for 240 s');
     assert.equal(logLine(new Date('2026-12-04T19:02:14Z'), eventWords(halt).event, eventWords(halt).fields),
       '2026-12-04T19:02:14Z clock-behind behind_ms=1000 reference=wall settle_pad_ms=1001');
     assert.match(eventWords({ ...halt, lostMs: 3_600_200, reference: 'boot', settlePadMs: 1361 }).text, /^monotonic clock 3600 s behind boot clock: /);
@@ -206,7 +206,7 @@ describe('the status line', () => {
     assert.equal(tallyLine({ lamp: 'left', swap: true, names: false }), 'Tally      LH; TSL green RED, red GREEN, amber YELLOW; names not shared');
     assert.match(tallyLine({ lamp: 'text', swap: false, names: true }), /^Tally {6}text; /);
     assert.match(tallyLine({ lamp: 'right', swap: false, names: true }), /^Tally {6}RH; /);
-    assert.match(USAGE, /TSL 5\.0 tally field read: LH, text, RH, or any of the three \(default any\)/);
+    assert.match(USAGE.replace(/\s+/g, ' '), /TSL 5\.0 tally field read: LH, text, RH, or any of the three \(default any\)/);
     assert.doesNotMatch(USAGE, /the TSL tally read/);
     const tsl = await readFile(new URL('../share/tsl.js', import.meta.url), 'utf8');
     const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8');
@@ -388,7 +388,7 @@ describe('every way the sharer ends', () => {
   }
 });
 
-describe('the join code on a terminal', () => {
+describe('the join link and its QR code on a terminal', () => {
   /** A TTY stand-in that keeps what was written. */
   const tty = () => Object.assign(new PassThrough(), { isTTY: true, columns: 80, rows: 24, text: '' });
 
@@ -500,6 +500,27 @@ describe('the no-packet line', () => {
   test('with no packet at all the line is written, once', async () => {
     const text = await hintRun({ send: false });
     assert.equal(text.match(/ no-packet port=/g)?.length, 1);
+  });
+});
+
+describe('the words', () => {
+  test('the help fits 80 columns', () => {
+    for (const row of USAGE.split('\n')) assert.ok(row.length <= 79, `${row.length} columns: ${row}`);
+  });
+
+  test('one name for what a viewer opens: the join link', async () => {
+    const files = ['README.md', 'package.json', ...(await readdir(new URL('../share/', import.meta.url))).filter((f) => f.endsWith('.js')).map((f) => `share/${f}`)];
+    for (const file of files) {
+      const text = await readFile(new URL(`../${file}`, import.meta.url), 'utf8');
+      assert.doesNotMatch(text, /join code|scanned its code/, file);
+    }
+    assert.match(JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).description, /join link/);
+  });
+
+  test('a count of one packet is singular', () => {
+    assert.equal(eventWords({ type: 'drained', dropped: 1 }).text, 'receive queue empty; 1 packet dropped');
+    assert.equal(eventWords({ type: 'drained', dropped: 3 }).text, 'receive queue empty; 3 packets dropped');
+    assert.equal(eventWords({ type: 'drained', dropped: 1 }).fields.dropped, 1);
   });
 });
 
