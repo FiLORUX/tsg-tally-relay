@@ -50,9 +50,53 @@ describe('the status line', () => {
 
   test('is cut to the width, and tinted only when colour is wanted', () => {
     const parts = describeStatus(model({ source: { ...live, red: Array.from({ length: 40 }, (_, i) => i + 1) } })).parts;
-    assert.equal(line(parts, { width: 79 }).length, 79);
+    assert.ok(line(parts, { width: 79 }).length <= 79);
     assert.ok(!line(parts, { width: 200 }).includes('\x1b'));
     assert.ok(line(parts, { width: 200, colour: true }).includes('\x1b[31mRED 1,2,3'));
+  });
+
+  test('a part is shown whole or not at all; a lamp list is shortened only at a comma, with a count of what is left out', () => {
+    const lit = { ...live, red: [3, 7, 12], green: [], inputs: 14, packetAgeMs: 12_300 };
+    const parts = describeStatus(model({ viewers: 12, source: lit })).parts;
+    assert.equal(line(parts), 'SOURCE STALE  viewers 12  inputs 14  RED 3,7,12  packet age 12 s');
+    assert.equal(line(parts, { width: 44 }), 'SOURCE STALE  viewers 12  inputs 14');
+    assert.equal(line(parts, { width: 45 }), 'SOURCE STALE  viewers 12  inputs 14  RED 3 +2');
+    assert.equal(line(parts, { width: 47 }), 'SOURCE STALE  viewers 12  inputs 14  RED 3,7,12');
+    assert.equal(line(parts, { width: 18 }), 'SOURCE STALE');
+    assert.equal(line(parts, { width: 6 }), 'SOURCE');
+    assert.equal(line(parts, { width: 5 }), '');
+    // GREEN is never shown after a RED list that is left out: that would read as nothing RED.
+    const both = describeStatus(model({ viewers: 12, source: { ...lit, green: [5] } })).parts;
+    assert.equal(line(both, { width: 44 }), 'SOURCE STALE  viewers 12  inputs 14');
+    assert.equal(line(describeStatus(model({ relay: { state: 'accepted', noReplyMs: 3100 } })).parts, { width: 19 }), 'RELAY NO REPLY');
+  });
+
+  test('at every width from 20 to 120 no number is cut, and the parts shown are the first ones, in order', () => {
+    const reds = [[3], [3, 7, 12], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20], [80]];
+    const relays = [{ state: 'accepted' }, { state: 'unreachable', detail: 'ECONNREFUSED', retryInMs: 4000 }, { state: 'accepted', noReplyMs: 3100 }];
+    for (const red of reds) {
+      for (const packetAgeMs of [212, 2950, 12_300]) {
+        for (const relay of relays) {
+          const parts = describeStatus(model({ relay, viewers: 12, challengeAgeMs: 41_000, source: { ...live, inputs: 14, red, green: [5, 77], packetAgeMs } })).parts;
+          const whole = line(parts);
+          for (let width = 20; width <= 120; width += 1) {
+            const cut = line(parts, { width });
+            assert.ok(cut.length <= width, `${cut.length} > ${width}`);
+            const shown = cut.split('  ');
+            for (const [i, text] of shown.entries()) {
+              const part = parts[i].text;
+              if (text === part) continue;
+              assert.equal(i, shown.length - 1, `a part after a shortened one at ${width}: ${cut}`);
+              const m = /^(RED|GREEN|YELLOW) ([\d,]+) \+(\d+)$/.exec(text);
+              assert.ok(m, `part cut at ${width}: "${text}" of "${part}"`);
+              assert.ok(part.startsWith(`${m[1]} ${m[2]},`), `${text} is not a prefix of ${part}`);
+              assert.equal(m[2].split(',').length + Number(m[3]), parts[i].text.split(' ')[1].split(',').length);
+            }
+            for (const run of cut.replace(/ \+\d+/g, '').match(/\d+(\.\d+)?/g) ?? []) assert.ok(new RegExp(`(^|[^\\d.])${run.replace('.', '\\.')}([^\\d.]|$)`).test(whole), `${run} at ${width}`);
+          }
+        }
+      }
+    }
   });
 
   test('a log value with a space is quoted, so every line stays key=value', () => {

@@ -103,7 +103,7 @@ export function describe(model) {
   if (source.heard) {
     tail.push({ text: source.stale ? `inputs ${source.inputs}, ${source.stale} stale` : `inputs ${source.inputs}` });
     for (const [word, list] of [['RED', source.red], ['GREEN', source.green], ['YELLOW', source.yellow]]) {
-      if (list.length) tail.push({ text: `${word} ${list.join(',')}`, tint: TINT[word] });
+      if (list.length) tail.push({ text: `${word} ${list.join(',')}`, tint: TINT[word], lamp: { word, list } });
     }
     tail.push({ text: `packet age ${seconds(source.packetAgeMs)}` });
   }
@@ -123,20 +123,49 @@ export function describe(model) {
   return { state, parts: [...head, ...warnings, ...viewers, ...tail], log: { event, fields } };
 }
 
-/** The parts as one line of at most `width` characters, tinted only when `colour` is true. */
+/**
+ * The parts as one line of at most `width` characters, tinted only when
+ * `colour` is true. The line is the first parts in order, each whole: a part
+ * cut at a character could show a number that was not there (RED 3,7,1 for
+ * 3,7,12). The first part that does not fit ends the line, so a later part
+ * never stands without an earlier one. A lamp list that does not fit is
+ * shortened at a comma and ends with the count left out (RED 3,7 +1); the
+ * state that does not fit loses whole words, and a trailing number with it.
+ */
 export function line(parts, { width = Infinity, colour = false } = {}) {
   let out = '';
   let length = 0;
   for (const [i, part] of parts.entries()) {
     const gap = i === 0 ? '' : '  ';
     const room = width - length - gap.length;
-    if (room <= 0) break;
-    const text = part.text.length > room ? part.text.slice(0, room) : part.text;
+    const text = i === 0 ? stateWords(part.text, room) : fit(part, room);
+    if (!text) break;
     out += gap + (colour && part.tint ? `\x1b[${part.tint}m${text}\x1b[39m` : text);
     length += gap.length + text.length;
     if (text !== part.text) break;
   }
   return out;
+}
+
+function fit(part, room) {
+  if (part.text.length <= room) return part.text;
+  if (!part.lamp) return null;
+  const { word, list } = part.lamp;
+  for (let kept = list.length - 1; kept >= 1; kept -= 1) {
+    const text = `${word} ${list.slice(0, kept).join(',')} +${list.length - kept}`;
+    if (text.length <= room) return text;
+  }
+  return null;
+}
+
+function stateWords(text, room) {
+  const words = text.split(' ');
+  while (words.length && words.join(' ').length > room) {
+    words.pop();
+    // A number is never left without its unit, nor a unit without its number.
+    while (words.length > 1 && /^([\d.]+|s)$/.test(words.at(-1))) words.pop();
+  }
+  return words.join(' ');
 }
 
 /** `key=value` pairs; a value holding a space or a quote is written as a JSON string. */

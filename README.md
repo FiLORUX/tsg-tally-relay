@@ -129,6 +129,10 @@ taken over.
 ### Status
 
 The last line is redrawn; events are printed above it with their UTC time.
+Its parts are in order of importance and each is shown whole: on a narrow
+terminal the line ends before the first part that does not fit, and a lamp
+list is shortened at a comma, `+n` counting the inputs left out
+(`RED 3,7 +1`).
 
 | Status | Meaning |
 |---|---|
