@@ -172,9 +172,11 @@ class World {
   }
 
   async step(dt = 10, { readsFirst = false } = {}) {
+    // A time daemon's slew (`slewAt`) moves the sharer's wall and monotonic clocks together.
+    const slew = this.slewAt ? this.slewAt(this.t) : 0;
     this.t += dt;
-    this.wall += dt;
-    if (!this.halted) this.mono += dt * (1 + this.rate);
+    this.wall += dt * (1 + slew);
+    if (!this.halted) this.mono += dt * (1 + this.rate + slew);
     if (this.running) {
       // Turns at this instant until the queue is read and the loop is idle.
       let turns = 0;
@@ -538,6 +540,60 @@ describe('the sharer on a host whose clocks halt, stall or slew', () => {
     // A stamp that never moves on would pass the bound by showing nothing.
     assert.ok(shortest > FRESHNESS_MS - 400, `RED ended only ${shortest} ms after the datagram`);
     t.diagnostic(`${undetected} uncounted stalls of 150 ms or more; RED ended ${shortest} to ${longest} ms after the datagram`);
+  });
+
+  /**
+   * A machine that wakes from 30 s asleep with its clocks `behindMs` short
+   * (the RTC counts whole seconds), which a time daemon then slews away at
+   * `ppm` (chrony's default limit is 83 333 ppm). Both clocks run fast
+   * together, so the halt check cannot see the slew, and the viewer anchors
+   * the new session during it. The source confirms RED to 60 s, then stops.
+   */
+  async function wakeSlew({ behindMs, ppm = 83_333, down, settleMs }) {
+    const w = new World({ down, ...(settleMs === undefined ? {} : { settleMs }) });
+    await w.start();
+    const sender = repeating(w, { to: 60_000 });
+    await w.run(10_000, { each: sender });
+    await w.halt(30_000);
+    w.wall -= behindMs;
+    const from = w.t;
+    const until = from + behindMs / (ppm / 1e6);
+    w.slewAt = (t) => (t >= from && t < until ? ppm / 1e6 : 0);
+    w.viewer.publisherPresence(false);
+    w.viewer.publisherPresence(true);
+    let lit = 0;
+    await w.run(130_000, { each: () => { sender(); if (w.shows(1).kind === 'lit') lit += 1; } });
+    return { w, lit };
+  }
+
+  test('a slew after a wake is covered by the settling pad: RED never past three seconds', async () => {
+    const { w, lit } = await wakeSlew({ behindMs: 800, down: 900 });
+    assert.equal(w.engine.counts.halts, 1);
+    assert.ok(lit > 100, `RED shown at ${lit} instants only, so it proved nothing`);
+  });
+
+  test('without the settling pad the same slew shows RED past three seconds: the scenario has teeth', async () => {
+    await assert.rejects(wakeSlew({ behindMs: 800, down: 900, settleMs: 0 }), /without a confirmation under 3 s old/);
+  });
+
+  test('the settling pad is carried for its period after a halt, and then dropped', async () => {
+    const w = new World({ settleMs: 5000 });
+    await w.start();
+    const sender = repeating(w, {});
+    await w.run(10_000, { each: sender });
+    await w.halt(30_000);
+    await w.run(60_000, { each: sender });
+    const halt = w.events.find((e) => e.type === 'halt');
+    assert.equal(halt.settlePadMs, 1003);
+    const ages = [];
+    for (const frame of w.frames.filter((f) => f.t > 40_000)) {
+      const body = await w.plaintext(frame);
+      if (body.entries?.length) ages.push({ t: frame.t, age: body.entries[0].ageMs });
+    }
+    const early = ages.filter((a) => a.t < 44_000);
+    const late = ages.filter((a) => a.t > 50_000);
+    assert.ok(early.length && early.every((a) => a.age >= 1003 + AGE_PAD_MS), `ages after the wake ${early.map((a) => a.age).join(', ')}`);
+    assert.ok(late.length && late.every((a) => a.age < 600), `ages after the settling period ${late.map((a) => a.age).join(', ')}`);
   });
 
   /** `from`: the sender's phase against the 50 ms tick; 20 puts each packet 10 ms after a tick. */

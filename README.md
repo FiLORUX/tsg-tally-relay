@@ -176,8 +176,8 @@ systemd, as a dynamic user with its own state folder:
 ```ini
 [Unit]
 Description=Thåst Tally sharer
-Wants=network-online.target
-After=network-online.target
+Wants=network-online.target time-sync.target
+After=network-online.target time-sync.target
 
 [Service]
 ExecStart=/usr/bin/node /opt/tsg-tally-relay/share/cli.js --keep %S/thast-tally-share/code.json --log
@@ -236,6 +236,14 @@ on this machine from the keep file's record, without contacting the relay.
   WSL2 on a sleeping laptop (WSL2's default NAT also keeps LAN UDP out).
   Never restore a running sharer from a snapshot, or clone one: the same
   session would repeat its nonces.
+- For 240 s after a halt every age carries a further 1 s, plus 100 ppm of
+  the time asleep (2 s at most). A machine wakes with its clocks up to a
+  second short, and a time daemon then slews both clocks fast together,
+  which no comparison of the two can see; viewers anchor the new session
+  during that slew. The pad covers a correction of up to 1 s completed
+  within 120 s of the wake. In that period a display is shown only while
+  its confirmation is under about 2 s old: a sender that repeats less often
+  shows NO LINK between repeats.
 - Every packet is stamped with the last instant the receive queues were
   known empty, not the instant it is read. A packet that waited in the queue
   while the event loop was stopped (SIGSTOP, swap), for any length of time,

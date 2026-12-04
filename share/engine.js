@@ -15,6 +15,14 @@
 // - A halt of the monotonic clock (clock.js) discards the table and starts a
 //   new publishing session, a new random epoch, before anything is stamped
 //   or sealed with the halted clock.
+// - After a halt every age carries a settling pad as well, for SETTLE_MS. A
+//   machine wakes with its clocks up to a second short (the RTC counts whole
+//   seconds), and a time daemon then slews both clocks fast together (chrony
+//   up to 83 333 ppm), which no comparison of the two can see. Viewers anchor
+//   the new session during that slew, and an anchor lives 120 s, so every
+//   confirmation they place in that time can be too recent by the slew. The
+//   pad covers a correction of up to SETTLE_PAD_MS, plus 100 ppm of the time
+//   asleep for the RTC's rate, completed within 120 s of the wake.
 // - A packet is stamped with the last instant the receive queues were known
 //   empty, never with the instant it is read: a packet that waited in the
 //   queue while the loop did not run (a stall of any length) is then placed
@@ -38,6 +46,10 @@ export const SOURCE_KIND_TSL = 1;
 export const AGE_PAD_MS = 50;
 export const STALL_MS = 250;
 export const TICK_MS = 50;
+export const SETTLE_PAD_MS = 1000;
+export const SETTLE_PAD_MAX_MS = 2000;
+/** An anchor's 120 s life after a slew of up to 120 s. */
+export const SETTLE_MS = 240_000;
 /** With no viewer reported and no challenge for this long, no frame is sent. */
 export const SILENCE_MS = 40_000;
 /** How long a stop waits for the frame in flight, and then for the link-down frame. */
@@ -78,18 +90,20 @@ export class Engine {
   #stopping = false;
   #silenceMs;
   #agePadMs;
+  #settleMs;
+  #settle = null;
   #createPublisher;
   #onDiscard = () => {};
   /** Counters for the screen and the log. */
   counts = { frames: 0, dropped: 0, halts: 0, stalls: 0 };
 
   /**
-   * `silenceMs`, `agePadMs` and `createPublisher` are for the tests; the
-   * sharer uses the defaults.
+   * `silenceMs`, `agePadMs`, `settleMs` and `createPublisher` are for the
+   * tests; the sharer uses the defaults.
    */
   constructor({
     clock, source, random, setImmediate: immediate = setImmediate, timers = { setInterval, clearInterval, setTimeout },
-    onEvent = () => {}, silenceMs = SILENCE_MS, agePadMs = AGE_PAD_MS, createPublisher = (options) => Publisher.create(options),
+    onEvent = () => {}, silenceMs = SILENCE_MS, agePadMs = AGE_PAD_MS, settleMs = SETTLE_MS, createPublisher = (options) => Publisher.create(options),
   }) {
     this.#clock = clock;
     this.#source = source;
@@ -99,6 +113,7 @@ export class Engine {
     this.#onEvent = onEvent;
     this.#silenceMs = silenceMs;
     this.#agePadMs = agePadMs;
+    this.#settleMs = settleMs;
     this.#createPublisher = createPublisher;
     this.#sealing = clock.sealing();
     clock.onHalt = (lostMs) => this.#halted(lostMs);
@@ -264,7 +279,7 @@ export class Engine {
     const publisher = this.#publisher;
     const socket = this.#socket;
     if (!publisher || !socket || this.silent(now)) return;
-    const table = this.table();
+    const table = this.table(now);
     const shown = visible(table);
     if (!isDue({ now, lastSent: this.#lastSent, changed: shown !== this.#shown, challengedAt: this.#challengedAt })) return;
     this.#busy = true;
@@ -276,8 +291,9 @@ export class Engine {
       });
   }
 
-  /** The table as published now: what the reference Publisher.state() takes. */
-  table() {
+  /** The table as published at `now`: what the reference Publisher.state() takes. */
+  table(now = this.#clock.now()) {
+    const padMs = this.#padAt(now);
     const heardAt = this.#source.heardAt;
     if (heardAt === null) {
       // Nothing heard since the start, or since a discard: link down, no
@@ -288,10 +304,26 @@ export class Engine {
       link: true,
       perInput: true,
       sourceKind: SOURCE_KIND_TSL,
-      confirmedAtMs: heardAt - this.#agePadMs,
-      entries: this.#source.inputs().map(({ input, lamps, confirmedAt }) => ({ input, lamps, confirmedAtMs: confirmedAt - this.#agePadMs })),
+      confirmedAtMs: heardAt - padMs,
+      entries: this.#source.inputs().map(({ input, lamps, confirmedAt }) => ({ input, lamps, confirmedAtMs: confirmedAt - padMs })),
       names: this.#source.names(),
     };
+  }
+
+  /**
+   * The pad added to every age at `now`: the standing pad, and the settling
+   * pad while it runs. Its period starts at the first table built after the
+   * halt, since the halt handler runs inside a clock read.
+   */
+  #padAt(now) {
+    const settle = this.#settle;
+    if (!settle) return this.#agePadMs;
+    if (settle.until === null) settle.until = now + this.#settleMs;
+    if (now >= settle.until) {
+      this.#settle = null;
+      return this.#agePadMs;
+    }
+    return this.#agePadMs + settle.padMs;
   }
 
   async #send(socket, publisher, table, shown, decidedAt) {
@@ -406,7 +438,10 @@ export class Engine {
 
   #halted(lostMs) {
     this.counts.halts += 1;
-    this.#onEvent({ type: 'halt', lostMs });
+    const padMs = Math.min(SETTLE_PAD_MAX_MS, SETTLE_PAD_MS + Math.ceil(lostMs / 10_000));
+    // A second halt inside the period keeps the larger pad and starts the period again.
+    this.#settle = { padMs: Math.max(padMs, this.#settle?.padMs ?? 0), until: null };
+    this.#onEvent({ type: 'halt', lostMs, settlePadMs: this.#settle.padMs });
     this.#discard();
     this.#suspectUntilDrained();
     if (this.#code) this.#install();
